@@ -505,6 +505,53 @@ sqlite_tests! {
         assert!(names(&verify(&mut ctx).await).contains(&"reversals_mirror_originals"));
     }
 
+    /// PostgreSQL refuses the raw start change; its breaches are planted in tests/postgres_guards.rs.
+    async fn an_entry_before_the_books_start_and_a_reversed_year_end_close_are_reported(mut ctx: Ctx) {
+        ctx.start_books_on("2025-01-01").await;
+        let sale = ctx.post(&sale("S1", 1_000, "2025-06-10")).await.unwrap();
+        let close = ctx.accounting.post_year_end_close(&mut ctx.db, &ctx.ledger, "2025", "3900", None).await;
+        let close = close.unwrap().unwrap();
+        // Raw writes the crate refuses: a mirror of the close, and a start moved past an entry.
+        let id = raw_id(1);
+        let reversal = [
+            ("entry_date", "2025-12-31"),
+            ("is_adjustment", "true"),
+            ("reverses_entry_id", close.id.as_str()),
+            ("is_reversal", "true"),
+            ("reversed_is_reversal", "false"),
+        ];
+        let forged = entry_sql(&ctx, &id, &close.period_id, close.transfer_count, &reversal);
+        ctx.db.exec(forged).await;
+        for t in ctx.transfers(&close).await {
+            let (amount, base_amount) = (t.amount.to_string(), t.base_amount.to_string());
+            let mirrored = [
+                ("entry_date", "2025-12-31"),
+                ("debit_account_id", t.credit_account_id.as_str()),
+                ("credit_account_id", &t.debit_account_id),
+                ("amount", &amount),
+                ("base_amount", &base_amount),
+                ("kind", t.kind.as_str()),
+            ];
+            let row = transfer_sql(&mut ctx, &id, t.seq, &mirrored).await;
+            ctx.db.exec(row).await;
+        }
+        ctx.db.exec("update accounting_ledgers set starts_on = '2025-07-01'").await;
+
+        assert_eq!(
+            [
+                format!(
+                    "entries_within_their_period: entry {} is dated before the books start (2025-07-01)",
+                    sale.id
+                ),
+                format!(
+                    "reversals_mirror_originals: entry {id} reverses a year-end close or a hold entry, which are never \
+                     reversed"
+                ),
+            ],
+            *findings(&verify(&mut ctx).await)
+        );
+    }
+
     /// The reversal foreign key carries the ledger; SQLite lets the test switch it off.
     async fn a_mirrored_reversal_of_another_ledgers_entry_is_reported(mut ctx: Ctx) {
         let new = NewLedger::new("Other", "USD", day("2026-01-01"), "UTC");
