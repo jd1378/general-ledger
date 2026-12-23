@@ -1,0 +1,788 @@
+column accounting_accounts.01 id: character(26) not null
+column accounting_accounts.02 ledger_id: character(26) not null
+column accounting_accounts.03 code: character varying(32) not null
+column accounting_accounts.04 name: character varying(255) not null
+column accounting_accounts.05 type: character varying(16) not null
+column accounting_accounts.06 contra: boolean not null default false
+column accounting_accounts.07 parent_id: character(26)
+column accounting_accounts.08 is_postable: boolean not null default true
+column accounting_accounts.09 parties: character varying(8) not null default 'none'::character varying
+column accounting_accounts.10 fixed_currency: character varying(10)
+column accounting_accounts.11 revaluable: boolean not null default false
+column accounting_accounts.12 never_negative: boolean not null default false
+column accounting_accounts.13 archived_at: timestamp(6) without time zone
+column accounting_accounts.14 meta: json
+column accounting_accounts.15 created_at: timestamp(0) without time zone
+column accounting_accounts.16 updated_at: timestamp(0) without time zone
+column accounting_balance_locks.01 account_id: character(26) not null
+column accounting_balance_locks.02 currency: character varying(10) not null
+column accounting_balance_locks.03 party_key: character varying(170) not null default ''::character varying
+column accounting_balance_locks.04 version: bigint not null default '0'::bigint
+column accounting_currencies.01 code: character varying(10) not null
+column accounting_currencies.02 decimals: smallint not null
+column accounting_currencies.03 name: character varying(255)
+column accounting_entries.01 id: character(26) not null
+column accounting_entries.02 ledger_id: character(26) not null
+column accounting_entries.03 period_id: character(26) not null
+column accounting_entries.04 number: character varying(32) collate "C"
+column accounting_entries.05 entry_date: date not null
+column accounting_entries.06 description: character varying(500) not null
+column accounting_entries.07 source_type: character varying(100) not null
+column accounting_entries.08 source_id: character varying(128) not null
+column accounting_entries.09 purpose: character varying(64) not null
+column accounting_entries.10 fingerprint: character(64) not null
+column accounting_entries.11 transfer_count: integer not null
+column accounting_entries.12 is_adjustment: boolean not null default false
+column accounting_entries.13 reverses_entry_id: character(26)
+column accounting_entries.14 is_reversal: boolean not null default false
+column accounting_entries.15 reversed_is_reversal: boolean
+column accounting_entries.16 actor_type: character varying(100)
+column accounting_entries.17 actor_id: character varying(64)
+column accounting_entries.18 meta: json
+column accounting_entries.19 created_at: timestamp(6) without time zone not null
+column accounting_ledgers.01 id: character(26) not null
+column accounting_ledgers.02 owner_type: character varying(100)
+column accounting_ledgers.03 owner_id: character varying(64)
+column accounting_ledgers.04 name: character varying(255) not null
+column accounting_ledgers.05 base_currency: character varying(10) not null
+column accounting_ledgers.06 timezone: character varying(64) not null
+column accounting_ledgers.07 starts_on: date not null
+column accounting_ledgers.08 calendar: character varying(255) not null
+column accounting_ledgers.09 fiscal_year_start_month: smallint not null
+column accounting_ledgers.10 exchange_account: character varying(32)
+column accounting_ledgers.11 created_at: timestamp(0) without time zone
+column accounting_ledgers.12 updated_at: timestamp(0) without time zone
+column accounting_period_balances.01 period_id: character(26) not null
+column accounting_period_balances.02 account_id: character(26) not null
+column accounting_period_balances.03 currency: character varying(10) not null
+column accounting_period_balances.04 party_key: character varying(170) not null default ''::character varying
+column accounting_period_balances.05 net_amount: bigint not null
+column accounting_period_balances.06 base_debit: bigint not null
+column accounting_period_balances.07 base_credit: bigint not null
+column accounting_periods.01 id: character(26) not null
+column accounting_periods.02 ledger_id: character(26) not null
+column accounting_periods.03 key: character varying(16) not null
+column accounting_periods.04 fiscal_year: character varying(16) not null
+column accounting_periods.05 starts_on: date not null
+column accounting_periods.06 ends_before: date not null
+column accounting_periods.07 status: character varying(12) not null default 'open'::character varying
+column accounting_periods.08 soft_closed_at: timestamp(6) without time zone
+column accounting_periods.09 soft_closed_by_type: character varying(100)
+column accounting_periods.10 soft_closed_by_id: character varying(64)
+column accounting_periods.11 reopened_at: timestamp(6) without time zone
+column accounting_periods.12 reopened_by_type: character varying(100)
+column accounting_periods.13 reopened_by_id: character varying(64)
+column accounting_periods.14 closed_at: timestamp(6) without time zone
+column accounting_periods.15 closed_by_type: character varying(100)
+column accounting_periods.16 closed_by_id: character varying(64)
+column accounting_periods.17 entry_count: integer
+column accounting_periods.18 checksum: character(64)
+column accounting_periods.19 created_at: timestamp(6) without time zone
+column accounting_sequences.01 ledger_id: character(26) not null
+column accounting_sequences.02 series: character varying(32) not null
+column accounting_sequences.03 scope: character varying(32) not null
+column accounting_sequences.04 next_value: bigint not null
+column accounting_transfer_sides.01 transfer_id: bigint
+column accounting_transfer_sides.02 entry_id: character(26)
+column accounting_transfer_sides.03 ledger_id: character(26)
+column accounting_transfer_sides.04 entry_date: date
+column accounting_transfer_sides.05 seq: integer
+column accounting_transfer_sides.06 side: text
+column accounting_transfer_sides.07 account_id: character(26)
+column accounting_transfer_sides.08 party_type: character varying(100)
+column accounting_transfer_sides.09 party_id: character varying(64)
+column accounting_transfer_sides.10 currency: character varying(10)
+column accounting_transfer_sides.11 amount: bigint
+column accounting_transfer_sides.12 base_amount: bigint
+column accounting_transfer_sides.13 memo: character varying(500)
+column accounting_transfer_sides.14 kind: character varying(16)
+column accounting_transfers.01 id: bigint not null default nextval('accounting_transfers_id_seq'::regclass)
+column accounting_transfers.02 entry_id: character(26) not null
+column accounting_transfers.03 ledger_id: character(26) not null
+column accounting_transfers.04 entry_date: date not null
+column accounting_transfers.05 seq: integer not null
+column accounting_transfers.06 debit_account_id: character(26) not null
+column accounting_transfers.07 debit_party_type: character varying(100)
+column accounting_transfers.08 debit_party_id: character varying(64)
+column accounting_transfers.09 credit_account_id: character(26) not null
+column accounting_transfers.10 credit_party_type: character varying(100)
+column accounting_transfers.11 credit_party_id: character varying(64)
+column accounting_transfers.12 currency: character varying(10) not null
+column accounting_transfers.13 base_currency: character varying(10) not null
+column accounting_transfers.14 amount: bigint not null
+column accounting_transfers.15 base_amount: bigint not null
+column accounting_transfers.16 kind: character varying(16) not null
+column accounting_transfers.17 debit_memo: character varying(500)
+column accounting_transfers.18 credit_memo: character varying(500)
+constraint accounting_accounts.accounting_accounts_fixed_currency_foreign: FOREIGN KEY (fixed_currency) REFERENCES accounting_currencies(code) ON DELETE RESTRICT
+constraint accounting_accounts.accounting_accounts_ledger_id_code_unique: UNIQUE (ledger_id, code)
+constraint accounting_accounts.accounting_accounts_ledger_id_foreign: FOREIGN KEY (ledger_id) REFERENCES accounting_ledgers(id) ON DELETE RESTRICT
+constraint accounting_accounts.accounting_accounts_ledger_id_id_unique: UNIQUE (ledger_id, id)
+constraint accounting_accounts.accounting_accounts_parent_fk: FOREIGN KEY (ledger_id, parent_id) REFERENCES accounting_accounts(ledger_id, id) ON DELETE RESTRICT
+constraint accounting_accounts.accounting_accounts_parties_check: CHECK (((parties)::text = ANY ((ARRAY['none'::character varying, 'optional'::character varying, 'required'::character varying])::text[])))
+constraint accounting_accounts.accounting_accounts_pkey: PRIMARY KEY (id)
+constraint accounting_accounts.accounting_accounts_revaluable_check: CHECK (((NOT revaluable) OR ((type)::text = ANY ((ARRAY['asset'::character varying, 'liability'::character varying])::text[]))))
+constraint accounting_accounts.accounting_accounts_type_check: CHECK (((type)::text = ANY ((ARRAY['asset'::character varying, 'liability'::character varying, 'equity'::character varying, 'revenue'::character varying, 'expense'::character varying])::text[])))
+constraint accounting_balance_locks.accounting_balance_locks_account_id_foreign: FOREIGN KEY (account_id) REFERENCES accounting_accounts(id) ON DELETE RESTRICT
+constraint accounting_balance_locks.accounting_balance_locks_currency_foreign: FOREIGN KEY (currency) REFERENCES accounting_currencies(code) ON DELETE RESTRICT
+constraint accounting_balance_locks.accounting_balance_locks_pkey: PRIMARY KEY (account_id, currency, party_key)
+constraint accounting_balance_locks.accounting_balance_locks_version_check: CHECK ((version >= 0))
+constraint accounting_currencies.accounting_currencies_code_check: CHECK (((code)::text ~ '^[A-Z0-9]{2,10}$'::text))
+constraint accounting_currencies.accounting_currencies_decimals_check: CHECK (((decimals >= 0) AND (decimals <= 8)))
+constraint accounting_currencies.accounting_currencies_pkey: PRIMARY KEY (code)
+constraint accounting_entries.accounting_entries_id_ledger_id_entry_date_unique: UNIQUE (id, ledger_id, entry_date)
+constraint accounting_entries.accounting_entries_id_ledger_id_is_reversal_unique: UNIQUE (id, ledger_id, is_reversal)
+constraint accounting_entries.accounting_entries_ledger_id_foreign: FOREIGN KEY (ledger_id) REFERENCES accounting_ledgers(id) ON DELETE RESTRICT
+constraint accounting_entries.accounting_entries_ledger_id_number_unique: UNIQUE (ledger_id, number)
+constraint accounting_entries.accounting_entries_period_fk: FOREIGN KEY (period_id, ledger_id) REFERENCES accounting_periods(id, ledger_id) ON DELETE RESTRICT
+constraint accounting_entries.accounting_entries_pkey: PRIMARY KEY (id)
+constraint accounting_entries.accounting_entries_reversal_check: CHECK ((((reverses_entry_id IS NULL) AND (NOT is_reversal) AND (reversed_is_reversal IS NULL)) OR ((reverses_entry_id IS NOT NULL) AND is_reversal AND (reversed_is_reversal IS FALSE))))
+constraint accounting_entries.accounting_entries_reverses_entry_id_unique: UNIQUE (reverses_entry_id)
+constraint accounting_entries.accounting_entries_reverses_fk: FOREIGN KEY (reverses_entry_id, ledger_id, reversed_is_reversal) REFERENCES accounting_entries(id, ledger_id, is_reversal) ON DELETE RESTRICT
+constraint accounting_entries.accounting_entries_source_unique: UNIQUE (ledger_id, source_type, source_id, purpose)
+constraint accounting_entries.accounting_entries_transfer_count_check: CHECK ((transfer_count >= 1))
+constraint accounting_ledgers.accounting_ledgers_base_currency_foreign: FOREIGN KEY (base_currency) REFERENCES accounting_currencies(code) ON DELETE RESTRICT
+constraint accounting_ledgers.accounting_ledgers_fiscal_year_check: CHECK (((fiscal_year_start_month >= 1) AND (fiscal_year_start_month <= 12)))
+constraint accounting_ledgers.accounting_ledgers_id_base_currency_unique: UNIQUE (id, base_currency)
+constraint accounting_ledgers.accounting_ledgers_pkey: PRIMARY KEY (id)
+constraint accounting_period_balances.accounting_period_balances_account_id_foreign: FOREIGN KEY (account_id) REFERENCES accounting_accounts(id) ON DELETE RESTRICT
+constraint accounting_period_balances.accounting_period_balances_base_check: CHECK (((base_debit >= 0) AND (base_credit >= 0)))
+constraint accounting_period_balances.accounting_period_balances_currency_foreign: FOREIGN KEY (currency) REFERENCES accounting_currencies(code) ON DELETE RESTRICT
+constraint accounting_period_balances.accounting_period_balances_period_id_foreign: FOREIGN KEY (period_id) REFERENCES accounting_periods(id) ON DELETE RESTRICT
+constraint accounting_period_balances.accounting_period_balances_pkey: PRIMARY KEY (period_id, account_id, currency, party_key)
+constraint accounting_periods.accounting_periods_closed_check: CHECK (((((status)::text = ANY ((ARRAY['open'::character varying, 'soft_closed'::character varying])::text[])) AND (closed_at IS NULL) AND (checksum IS NULL)) OR (((status)::text = 'closed'::text) AND (closed_at IS NOT NULL) AND (checksum IS NOT NULL) AND (entry_count IS NOT NULL))))
+constraint accounting_periods.accounting_periods_entry_count_check: CHECK ((entry_count >= 0))
+constraint accounting_periods.accounting_periods_id_ledger_id_unique: UNIQUE (id, ledger_id)
+constraint accounting_periods.accounting_periods_ledger_id_foreign: FOREIGN KEY (ledger_id) REFERENCES accounting_ledgers(id) ON DELETE RESTRICT
+constraint accounting_periods.accounting_periods_ledger_id_key_unique: UNIQUE (ledger_id, key)
+constraint accounting_periods.accounting_periods_pkey: PRIMARY KEY (id)
+constraint accounting_periods.accounting_periods_range_check: CHECK ((ends_before > starts_on))
+constraint accounting_periods.accounting_periods_status_check: CHECK (((status)::text = ANY ((ARRAY['open'::character varying, 'soft_closed'::character varying, 'closed'::character varying])::text[])))
+constraint accounting_sequences.accounting_sequences_ledger_id_foreign: FOREIGN KEY (ledger_id) REFERENCES accounting_ledgers(id) ON DELETE RESTRICT
+constraint accounting_sequences.accounting_sequences_next_value_check: CHECK ((next_value >= 1))
+constraint accounting_sequences.accounting_sequences_pkey: PRIMARY KEY (ledger_id, series, scope)
+constraint accounting_transfers.accounting_transfers_amounts_check: CHECK (((amount >= 0) AND (base_amount >= 0) AND ((amount > 0) OR (base_amount > 0))))
+constraint accounting_transfers.accounting_transfers_base_check: CHECK ((((currency)::text <> (base_currency)::text) OR (amount = base_amount)))
+constraint accounting_transfers.accounting_transfers_base_currency_fk: FOREIGN KEY (ledger_id, base_currency) REFERENCES accounting_ledgers(id, base_currency) ON DELETE RESTRICT
+constraint accounting_transfers.accounting_transfers_credit_fk: FOREIGN KEY (ledger_id, credit_account_id) REFERENCES accounting_accounts(ledger_id, id) ON DELETE RESTRICT
+constraint accounting_transfers.accounting_transfers_currency_foreign: FOREIGN KEY (currency) REFERENCES accounting_currencies(code) ON DELETE RESTRICT
+constraint accounting_transfers.accounting_transfers_debit_fk: FOREIGN KEY (ledger_id, debit_account_id) REFERENCES accounting_accounts(ledger_id, id) ON DELETE RESTRICT
+constraint accounting_transfers.accounting_transfers_entry_fk: FOREIGN KEY (entry_id, ledger_id, entry_date) REFERENCES accounting_entries(id, ledger_id, entry_date) ON DELETE RESTRICT
+constraint accounting_transfers.accounting_transfers_entry_id_seq_unique: UNIQUE (entry_id, seq)
+constraint accounting_transfers.accounting_transfers_kind_check: CHECK (((kind)::text = ANY ((ARRAY['normal'::character varying, 'exchange'::character varying, 'rounding'::character varying, 'exchange_result'::character varying, 'revaluation'::character varying, 'closing'::character varying])::text[])))
+constraint accounting_transfers.accounting_transfers_parties_check: CHECK ((((debit_party_type IS NULL) = (debit_party_id IS NULL)) AND ((credit_party_type IS NULL) = (credit_party_id IS NULL))))
+constraint accounting_transfers.accounting_transfers_pkey: PRIMARY KEY (id)
+constraint accounting_transfers.accounting_transfers_sides_check: CHECK ((NOT ((debit_account_id = credit_account_id) AND ((COALESCE(debit_party_type, ''::character varying))::text = (COALESCE(credit_party_type, ''::character varying))::text) AND ((COALESCE(debit_party_id, ''::character varying))::text = (COALESCE(credit_party_id, ''::character varying))::text))))
+function accounting_accounts_guard(): CREATE OR REPLACE FUNCTION accounting_accounts_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'pg_catalog', <schema>, 'pg_temp'
+AS $function$
+DECLARE
+  p record;
+  cur bpchar; -- as the id: compared with text, every step up would scan all accounts
+  depth integer := 0;
+  below integer;
+BEGIN
+  -- An id names one account for good: deleted and re-inserted, it could
+  -- come back as another type. Archive an account instead.
+  IF TG_OP = 'DELETE' THEN
+    IF accounting_purging(OLD.ledger_id::text) THEN
+      RETURN OLD;
+    END IF;
+    RAISE EXCEPTION 'accounting: account % is never deleted; archive it instead', OLD.code;
+  END IF;
+  IF TG_OP = 'INSERT' AND accounting_purging(NEW.ledger_id::text) THEN
+    RAISE EXCEPTION 'accounting: ledger % is being purged', NEW.ledger_id;
+  END IF;
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.ledger_id <> OLD.ledger_id OR NEW.code <> OLD.code OR NEW.type <> OLD.type THEN
+      RAISE EXCEPTION 'accounting: an account''s ledger, code and type never change; open a new account';
+    END IF;
+    -- A posting only share-locks the account, which does not make a
+    -- REPEATABLE READ update fail to serialize: the checks below would read a
+    -- snapshot without a transfer or child committed meanwhile.
+    IF (NEW.is_postable, NEW.parties, NEW.fixed_currency, NEW.contra, NEW.never_negative)
+         IS DISTINCT FROM (OLD.is_postable, OLD.parties, OLD.fixed_currency, OLD.contra, OLD.never_negative)
+       AND current_setting('transaction_isolation') <> 'read committed' THEN
+      RAISE EXCEPTION 'accounting: change account %''s posting rules under READ COMMITTED', OLD.code;
+    END IF;
+    -- Turning never_negative on only guards postings from now on, so it is
+    -- allowed after use; turning it off is not.
+    IF ((NEW.is_postable, NEW.parties, NEW.fixed_currency, NEW.contra)
+          IS DISTINCT FROM (OLD.is_postable, OLD.parties, OLD.fixed_currency, OLD.contra)
+        OR (OLD.never_negative AND NOT NEW.never_negative))
+       AND EXISTS (SELECT 1 FROM accounting_transfers WHERE debit_account_id = OLD.id OR credit_account_id = OLD.id) THEN
+      RAISE EXCEPTION 'accounting: account % has transfers; its posting rules are fixed', OLD.id;
+    END IF;
+    IF NEW.never_negative AND NOT OLD.never_negative
+       AND EXISTS (SELECT 1 FROM accounting_ledgers WHERE id = OLD.ledger_id AND exchange_account = OLD.code) THEN
+      RAISE EXCEPTION 'accounting: account % is its ledger''s exchange account, which is never never_negative', OLD.code;
+    END IF;
+    -- Its years could never close again: a loss takes it below zero.
+    IF NEW.never_negative AND NOT OLD.never_negative
+       AND EXISTS (SELECT 1 FROM accounting_entries WHERE ledger_id = OLD.ledger_id AND source_type = 'accounting_fiscal_year'
+                     AND meta->>'retained_earnings' = OLD.code) THEN
+      RAISE EXCEPTION 'accounting: account % takes the year-end close; it is never never_negative', OLD.code;
+    END IF;
+    -- The row is locked before this runs, and a child insert share-locks
+    -- its parent: a concurrent child is seen here, or sees this change.
+    IF NEW.is_postable AND NOT OLD.is_postable
+       AND EXISTS (SELECT 1 FROM accounting_accounts WHERE parent_id = OLD.id) THEN
+      RAISE EXCEPTION 'accounting: account % has child accounts; a parent stays a group account', OLD.id;
+    END IF;
+  END IF;
+
+  IF NEW.parent_id IS NOT NULL AND (TG_OP = 'INSERT' OR NEW.parent_id IS DISTINCT FROM OLD.parent_id) THEN
+    SELECT ledger_id, type, is_postable INTO p FROM accounting_accounts WHERE id = NEW.parent_id FOR SHARE;
+    IF p.ledger_id IS DISTINCT FROM NEW.ledger_id OR p.type IS DISTINCT FROM NEW.type OR p.is_postable THEN
+      RAISE EXCEPTION 'accounting: a parent must be a group account of the same ledger and type';
+    END IF;
+    -- Walk up, share-locking each ancestor: two concurrent re-parentings
+    -- that would close a loop wait for (or deadlock on) each other instead
+    -- of each missing the other's change.
+    cur := NEW.parent_id;
+    WHILE cur IS NOT NULL LOOP
+      depth := depth + 1;
+      IF cur = NEW.id THEN
+        RAISE EXCEPTION 'accounting: account parents may not form a cycle';
+      END IF;
+      IF depth > 64 THEN
+        RAISE EXCEPTION 'accounting: account parents nest at most 64 levels deep';
+      END IF;
+      SELECT parent_id INTO cur FROM accounting_accounts WHERE id = cur FOR SHARE;
+    END LOOP;
+    -- A moved account brings its subtree along: its deepest descendant
+    -- counts too.
+    IF TG_OP = 'UPDATE' THEN
+      WITH RECURSIVE sub(id, d) AS (
+        SELECT id, 1 FROM accounting_accounts WHERE parent_id = NEW.id
+        UNION ALL
+        SELECT a.id, sub.d + 1 FROM accounting_accounts a JOIN sub ON a.parent_id = sub.id WHERE sub.d <= 64
+      )
+      SELECT coalesce(max(d), 0) INTO below FROM sub;
+      IF depth + below > 64 THEN
+        RAISE EXCEPTION 'accounting: account parents nest at most 64 levels deep';
+      END IF;
+    END IF;
+  END IF;
+  RETURN NEW;
+END
+$function$
+
+function accounting_certificate_matches(character): CREATE OR REPLACE FUNCTION accounting_certificate_matches(period character)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'pg_catalog', <schema>, 'pg_temp'
+AS $function$
+  SELECT NOT EXISTS (
+    SELECT 1 FROM (
+      SELECT account_id, currency, party_key, net_amount, base_debit, base_credit, 1 AS stored
+        FROM accounting_period_balances WHERE period_id = period
+      UNION ALL
+      SELECT s.account_id, s.currency,
+             CASE WHEN s.party_id IS NULL THEN '' ELSE s.party_type || ':' || s.party_id END,
+             -s.amount,
+             -CASE WHEN s.base_amount > 0 THEN s.base_amount ELSE 0 END,
+             -CASE WHEN s.base_amount < 0 THEN -s.base_amount ELSE 0 END,
+             0
+        FROM accounting_transfer_sides s JOIN accounting_entries e ON e.id = s.entry_id
+       WHERE e.period_id = period
+    ) r
+    GROUP BY account_id, currency, party_key
+    HAVING sum(stored) <> 1 OR count(*) = 1
+        OR sum(net_amount) <> 0 OR sum(base_debit) <> 0 OR sum(base_credit) <> 0);
+$function$
+
+function accounting_currencies_guard(): CREATE OR REPLACE FUNCTION accounting_currencies_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'pg_catalog', <schema>, 'pg_temp'
+AS $function$
+BEGIN
+  IF NEW.code <> OLD.code OR NEW.decimals <> OLD.decimals THEN
+    RAISE EXCEPTION 'accounting: a currency''s code and decimals never change';
+  END IF;
+  RETURN NEW;
+END
+$function$
+
+function accounting_entries_insert_guard(): CREATE OR REPLACE FUNCTION accounting_entries_insert_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'pg_catalog', <schema>, 'pg_temp'
+AS $function$
+DECLARE
+  l record;
+  p record;
+BEGIN
+  IF accounting_purging(NEW.ledger_id::text) THEN
+    RAISE EXCEPTION 'accounting: ledger % is being purged', NEW.ledger_id;
+  END IF;
+  SELECT starts_on INTO l FROM accounting_ledgers WHERE id = NEW.ledger_id FOR SHARE;
+  IF NEW.entry_date < l.starts_on THEN
+    RAISE EXCEPTION 'accounting: entry date % is before the books start (%)', NEW.entry_date, l.starts_on;
+  END IF;
+
+  SELECT ledger_id, starts_on, ends_before INTO p FROM accounting_periods WHERE id = NEW.period_id FOR SHARE;
+  IF p.ledger_id IS DISTINCT FROM NEW.ledger_id THEN
+    RAISE EXCEPTION 'accounting: period % does not belong to ledger %', NEW.period_id, NEW.ledger_id;
+  END IF;
+  IF NEW.entry_date < p.starts_on OR NEW.entry_date >= p.ends_before THEN
+    RAISE EXCEPTION 'accounting: entry date % is outside its period [%, %)', NEW.entry_date, p.starts_on, p.ends_before;
+  END IF;
+  -- When it was recorded: the database clock (UTC), not a writer's. The
+  -- statement's time, after the locks above, not the transaction's start:
+  -- the gapless counter is held until commit, so later numbers get later
+  -- times, and each entry of a batch gets its own.
+  NEW.created_at := clock_timestamp() AT TIME ZONE 'UTC';
+  -- Nothing is written behind a hard close; behind a soft close only
+  -- adjusting entries.
+  IF EXISTS (
+    SELECT 1 FROM accounting_periods
+    WHERE ledger_id = NEW.ledger_id AND ends_before > NEW.entry_date
+      AND (status = 'closed' OR (status = 'soft_closed' AND NOT NEW.is_adjustment))
+  ) THEN
+    RAISE EXCEPTION 'accounting: % is inside a closed period; post the correction in an open period', NEW.entry_date;
+  END IF;
+  RETURN NEW;
+END
+$function$
+
+function accounting_entry_complete(): CREATE OR REPLACE FUNCTION accounting_entry_complete()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'pg_catalog', <schema>, 'pg_temp'
+AS $function$
+DECLARE
+  n integer;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM accounting_entries WHERE id = NEW.id) THEN
+    RETURN NULL;
+  END IF;
+  SELECT count(*) INTO n FROM accounting_transfers WHERE entry_id = NEW.id;
+  IF n <> NEW.transfer_count THEN
+    RAISE EXCEPTION 'accounting: entry % has % of its % transfers', NEW.id, n, NEW.transfer_count;
+  END IF;
+  RETURN NULL;
+END
+$function$
+
+function accounting_ledgers_guard(): CREATE OR REPLACE FUNCTION accounting_ledgers_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'pg_catalog', <schema>, 'pg_temp'
+AS $function$
+BEGIN
+  IF (NEW.base_currency, NEW.timezone, NEW.starts_on, NEW.calendar, NEW.fiscal_year_start_month, NEW.exchange_account)
+       IS NOT DISTINCT FROM (OLD.base_currency, OLD.timezone, OLD.starts_on, OLD.calendar, OLD.fiscal_year_start_month, OLD.exchange_account) THEN
+    RETURN NEW;
+  END IF;
+  -- As for accounts: a posting only share-locks the ledger, so only a fresh
+  -- snapshot sees an entry committed meanwhile.
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'accounting: change a ledger''s settings under READ COMMITTED';
+  END IF;
+  IF (NEW.base_currency, NEW.timezone) IS DISTINCT FROM (OLD.base_currency, OLD.timezone)
+     AND EXISTS (SELECT 1 FROM accounting_entries WHERE ledger_id = OLD.id) THEN
+    RAISE EXCEPTION 'accounting: a ledger with entries keeps its base currency and timezone';
+  END IF;
+  IF NEW.starts_on <> OLD.starts_on AND (
+       EXISTS (SELECT 1 FROM accounting_periods WHERE ledger_id = OLD.id AND status = 'closed')
+       OR EXISTS (SELECT 1 FROM accounting_entries WHERE ledger_id = OLD.id AND entry_date < NEW.starts_on)) THEN
+    RAISE EXCEPTION 'accounting: the books start moves only while no period is hard-closed, and never past an entry';
+  END IF;
+  IF (NEW.calendar, NEW.fiscal_year_start_month) IS DISTINCT FROM (OLD.calendar, OLD.fiscal_year_start_month)
+     AND EXISTS (SELECT 1 FROM accounting_periods WHERE ledger_id = OLD.id) THEN
+    RAISE EXCEPTION 'accounting: a ledger with periods keeps its calendar and fiscal year start';
+  END IF;
+  IF NEW.exchange_account IS DISTINCT FROM OLD.exchange_account AND EXISTS (
+       SELECT 1 FROM accounting_accounts a
+        WHERE a.ledger_id = OLD.id AND a.code = OLD.exchange_account
+          AND EXISTS (SELECT 1 FROM accounting_transfers t WHERE t.debit_account_id = a.id OR t.credit_account_id = a.id)) THEN
+    RAISE EXCEPTION 'accounting: the exchange account % has transfers; it stays the exchange account', OLD.exchange_account;
+  END IF;
+  IF NEW.exchange_account IS DISTINCT FROM OLD.exchange_account AND EXISTS (
+       SELECT 1 FROM accounting_accounts a
+        WHERE a.ledger_id = OLD.id AND a.code = NEW.exchange_account
+          AND EXISTS (SELECT 1 FROM accounting_transfers t WHERE t.debit_account_id = a.id OR t.credit_account_id = a.id)) THEN
+    RAISE EXCEPTION 'accounting: account % has transfers; only an unused account becomes the exchange account', NEW.exchange_account;
+  END IF;
+  RETURN NEW;
+END
+$function$
+
+function accounting_period_balances_insert_guard(): CREATE OR REPLACE FUNCTION accounting_period_balances_insert_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'pg_catalog', <schema>, 'pg_temp'
+AS $function$
+DECLARE
+  p record;
+BEGIN
+  SELECT ledger_id, status INTO p FROM accounting_periods WHERE id = NEW.period_id FOR SHARE;
+  IF p.status = 'closed' THEN
+    RAISE EXCEPTION 'accounting: the certificate of a closed period is final';
+  END IF;
+  IF accounting_purging(p.ledger_id::text) THEN
+    RAISE EXCEPTION 'accounting: ledger % is being purged', p.ledger_id;
+  END IF;
+  RETURN NEW;
+END
+$function$
+
+function accounting_periods_guard(): CREATE OR REPLACE FUNCTION accounting_periods_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'pg_catalog', <schema>, 'pg_temp'
+AS $function$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    -- A soft close or reopen on record is the only close history kept.
+    IF accounting_purging(OLD.ledger_id::text)
+       OR (OLD.status = 'open' AND OLD.soft_closed_at IS NULL AND OLD.reopened_at IS NULL) THEN
+      RETURN OLD;
+    END IF;
+    RAISE EXCEPTION 'accounting: % period % cannot be deleted; only an open period that was never soft-closed can', OLD.status, OLD.key;
+  END IF;
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status <> 'open'
+       OR num_nonnulls(NEW.soft_closed_at, NEW.soft_closed_by_type, NEW.soft_closed_by_id,
+                       NEW.reopened_at, NEW.reopened_by_type, NEW.reopened_by_id, NEW.closed_by_type, NEW.closed_by_id) > 0 THEN
+      RAISE EXCEPTION 'accounting: a period is created open, with no close or reopen on record';
+    END IF;
+    IF accounting_purging(NEW.ledger_id::text) THEN
+      RAISE EXCEPTION 'accounting: ledger % is being purged', NEW.ledger_id;
+    END IF;
+    -- Periods tile time: an entry belongs to exactly one. (The same key is
+    -- the unique index's business, so INSERT ... ON CONFLICT still works.)
+    -- Inserts of one ledger's periods take turns, so the check below sees a
+    -- racing insert once it commits. Only with a fresh snapshot: under
+    -- REPEATABLE READ it would miss a period committed after the snapshot.
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+      RAISE EXCEPTION 'accounting: create period % under READ COMMITTED (or ahead of time with preparePeriods())', NEW.key;
+    END IF;
+    -- The two-key form keeps this lock apart from single-key advisory locks
+    -- an application takes. Every path that creates a period holds the
+    -- ledger row lock first, so this comes after it in the lock order.
+    PERFORM pg_advisory_xact_lock(hashtext('accounting_periods'), hashtext(NEW.ledger_id::text));
+    IF EXISTS (
+      SELECT 1 FROM accounting_periods
+      WHERE ledger_id = NEW.ledger_id AND key <> NEW.key
+        AND starts_on < NEW.ends_before AND NEW.starts_on < ends_before
+    ) THEN
+      RAISE EXCEPTION 'accounting: period % overlaps another period', NEW.key;
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF OLD.status = 'closed' THEN
+    RAISE EXCEPTION 'accounting: period % is closed and final; corrections post into an open period', OLD.key;
+  END IF;
+  IF NEW.status = 'closed' AND current_setting('transaction_isolation') <> 'read committed' THEN
+    -- The counts below would read a snapshot from before the ledger wait.
+    RAISE EXCEPTION 'accounting: close period % under READ COMMITTED', OLD.key;
+  END IF;
+  IF NEW.status <> OLD.status THEN
+    -- The posting/close lock, for a raw close or reopen too: a reopen's check
+    -- for a later hard close must wait for one in flight. PostgreSQL has locked this
+    -- period row before the trigger runs, so a raw close that did not lock
+    -- the ledger first (as the package does) can deadlock with a posting in
+    -- flight into this period, which holds the ledger and then needs this
+    -- row; one of the two is aborted. With the ledger locked first, an entry
+    -- in flight commits first (and is counted), or waits and is refused by
+    -- the entry guard.
+    PERFORM 1 FROM accounting_ledgers WHERE id = NEW.ledger_id FOR UPDATE;
+  END IF;
+  IF NEW.status IN ('soft_closed', 'closed') AND NEW.status <> OLD.status THEN
+    -- A new version of the ledger row, not only a lock: a REPEATABLE READ
+    -- posting whose snapshot predates this close then fails to serialize on
+    -- its ledger lock, whichever period it posts into.
+    UPDATE accounting_ledgers SET name = name WHERE id = NEW.ledger_id;
+  END IF;
+  -- Who and when: a transition writes its own record, stamped with the
+  -- database clock (UTC) once the ledger lock is held; every other record
+  -- stays as it was. A transition that leaves the previous record as it was
+  -- (a raw status update) names nobody, not the previous actor.
+  IF NEW.status = 'soft_closed' AND OLD.status <> 'soft_closed' THEN
+    IF (NEW.soft_closed_at, NEW.soft_closed_by_type, NEW.soft_closed_by_id)
+       IS NOT DISTINCT FROM (OLD.soft_closed_at, OLD.soft_closed_by_type, OLD.soft_closed_by_id) THEN
+      NEW.soft_closed_by_type := NULL;
+      NEW.soft_closed_by_id := NULL;
+    END IF;
+    NEW.soft_closed_at := clock_timestamp() AT TIME ZONE 'UTC';
+  ELSIF (NEW.soft_closed_at, NEW.soft_closed_by_type, NEW.soft_closed_by_id)
+        IS DISTINCT FROM (OLD.soft_closed_at, OLD.soft_closed_by_type, OLD.soft_closed_by_id) THEN
+    RAISE EXCEPTION 'accounting: period % keeps its soft-close record; only a soft close writes it', OLD.key;
+  END IF;
+  IF NEW.status = 'open' AND OLD.status = 'soft_closed' THEN
+    IF (NEW.reopened_at, NEW.reopened_by_type, NEW.reopened_by_id)
+       IS NOT DISTINCT FROM (OLD.reopened_at, OLD.reopened_by_type, OLD.reopened_by_id) THEN
+      NEW.reopened_by_type := NULL;
+      NEW.reopened_by_id := NULL;
+    END IF;
+    NEW.reopened_at := clock_timestamp() AT TIME ZONE 'UTC';
+  ELSIF (NEW.reopened_at, NEW.reopened_by_type, NEW.reopened_by_id)
+        IS DISTINCT FROM (OLD.reopened_at, OLD.reopened_by_type, OLD.reopened_by_id) THEN
+    RAISE EXCEPTION 'accounting: period % keeps its reopen record; only a reopen writes it', OLD.key;
+  END IF;
+  IF NEW.status = 'closed' THEN
+    NEW.closed_at := clock_timestamp() AT TIME ZONE 'UTC';
+  ELSIF num_nonnulls(NEW.closed_by_type, NEW.closed_by_id) > 0 THEN
+    RAISE EXCEPTION 'accounting: period % is not closed and has no closer', OLD.key;
+  END IF;
+  IF NEW.status = 'closed' THEN
+    -- The certificate must be exactly what the period holds: balances roll
+    -- forward from it, so a forged one would change every later balance.
+    IF NEW.entry_count IS DISTINCT FROM (SELECT count(*) FROM accounting_entries WHERE period_id = NEW.id) THEN
+      RAISE EXCEPTION 'accounting: period % closes with a wrong entry count', OLD.key;
+    END IF;
+    IF NOT accounting_certificate_matches(NEW.id) THEN
+      RAISE EXCEPTION 'accounting: period % closes with a certificate that does not match its entries', OLD.key;
+    END IF;
+  END IF;
+  IF NEW.status = 'open' AND OLD.status = 'soft_closed' AND EXISTS (
+    SELECT 1 FROM accounting_periods
+    WHERE ledger_id = OLD.ledger_id AND status = 'closed' AND starts_on > OLD.starts_on
+  ) THEN
+    RAISE EXCEPTION 'accounting: period % cannot reopen behind a closed period', OLD.key;
+  END IF;
+  IF NEW.ledger_id <> OLD.ledger_id OR NEW.key <> OLD.key OR NEW.fiscal_year <> OLD.fiscal_year
+     OR NEW.starts_on <> OLD.starts_on OR NEW.ends_before <> OLD.ends_before THEN
+    RAISE EXCEPTION 'accounting: a period''s identity and bounds never change';
+  END IF;
+  RETURN NEW;
+END
+$function$
+
+function accounting_purge_complete(): CREATE OR REPLACE FUNCTION accounting_purge_complete()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'pg_catalog', <schema>, 'pg_temp'
+AS $function$
+BEGIN
+  IF TG_TABLE_NAME = 'accounting_period_balances' THEN
+    -- Not the flag (it may be reset before commit): a closed period still
+    -- here must still be fully certified. A close that cleared stray rows of
+    -- its period before certifying it passes; a lost certificate row fails.
+    IF EXISTS (SELECT 1 FROM accounting_periods WHERE id = OLD.period_id AND status = 'closed')
+       AND NOT accounting_certificate_matches(OLD.period_id) THEN
+      RAISE EXCEPTION 'accounting: a certificate row of closed period % was deleted; only a whole ledger is purged', OLD.period_id;
+    END IF;
+  ELSIF EXISTS (SELECT 1 FROM accounting_ledgers WHERE id = OLD.ledger_id) THEN
+    RAISE EXCEPTION 'accounting: rows of % were deleted while ledger % stays; only a whole ledger is purged', TG_TABLE_NAME, OLD.ledger_id;
+  END IF;
+  RETURN NULL;
+END
+$function$
+
+function accounting_purging(text): CREATE OR REPLACE FUNCTION accounting_purging(ledger text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'pg_catalog', <schema>, 'pg_temp'
+AS $function$
+  SELECT coalesce(current_setting('accounting.purge_ledger', true), '') = ledger;
+$function$
+
+function accounting_refuse_change(): CREATE OR REPLACE FUNCTION accounting_refuse_change()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'pg_catalog', <schema>, 'pg_temp'
+AS $function$
+DECLARE
+  p record;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF TG_TABLE_NAME = 'accounting_period_balances' THEN
+      -- FOR SHARE: a close in flight (which updates the period row) waits
+      -- for this delete, or this waits for the close and sees it.
+      SELECT ledger_id, status INTO p FROM accounting_periods WHERE id = OLD.period_id FOR SHARE;
+      -- Until its period closes, a row is no certificate yet: a stray one
+      -- must be removable, or the period could never close.
+      IF accounting_purging(p.ledger_id::text) OR p.status <> 'closed' THEN
+        RETURN OLD;
+      END IF;
+    ELSIF accounting_purging(OLD.ledger_id::text) THEN
+      RETURN OLD;
+    END IF;
+  END IF;
+  RAISE EXCEPTION 'accounting: % is append-only; post a reversing entry instead', TG_TABLE_NAME;
+END
+$function$
+
+function accounting_refuse_truncate(): CREATE OR REPLACE FUNCTION accounting_refuse_truncate()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'pg_catalog', <schema>, 'pg_temp'
+AS $function$
+BEGIN
+  RAISE EXCEPTION 'accounting: % cannot be truncated; erase a ledger with purgeLedger()', TG_TABLE_NAME;
+END
+$function$
+
+function accounting_sequences_guard(): CREATE OR REPLACE FUNCTION accounting_sequences_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'pg_catalog', <schema>, 'pg_temp'
+AS $function$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF accounting_purging(OLD.ledger_id::text) THEN
+      RETURN OLD;
+    END IF;
+    RAISE EXCEPTION 'accounting: counter %/% cannot be deleted', OLD.series, OLD.scope;
+  END IF;
+  IF (NEW.ledger_id, NEW.series, NEW.scope) IS DISTINCT FROM (OLD.ledger_id, OLD.series, OLD.scope)
+     OR NEW.next_value < OLD.next_value THEN
+    RAISE EXCEPTION 'accounting: counter %/% only moves forward', OLD.series, OLD.scope;
+  END IF;
+  RETURN NEW;
+END
+$function$
+
+function accounting_transfer_side_ok(character,character,text,text,text): CREATE OR REPLACE FUNCTION accounting_transfer_side_ok(acct character, ledger character, cur text, ptype text, pid text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SET search_path TO 'pg_catalog', <schema>, 'pg_temp'
+AS $function$
+DECLARE
+  a record;
+BEGIN
+  -- FOR SHARE: a concurrent change of the account's rules (allowed only
+  -- while it has no transfers) waits for this insert, and vice versa.
+  SELECT is_postable, parties, fixed_currency INTO a FROM accounting_accounts WHERE id = acct AND ledger_id = ledger FOR SHARE;
+  IF NOT a.is_postable THEN
+    RAISE EXCEPTION 'accounting: account % is a group account and cannot be posted to', acct;
+  END IF;
+  IF a.fixed_currency IS NOT NULL AND a.fixed_currency <> cur THEN
+    RAISE EXCEPTION 'accounting: account % only takes % rows', acct, a.fixed_currency;
+  END IF;
+  IF a.parties = 'required' AND pid IS NULL THEN
+    RAISE EXCEPTION 'accounting: account % needs a party', acct;
+  END IF;
+  IF a.parties = 'none' AND pid IS NOT NULL THEN
+    RAISE EXCEPTION 'accounting: account % takes no party', acct;
+  END IF;
+END
+$function$
+
+function accounting_transfers_insert_guard(): CREATE OR REPLACE FUNCTION accounting_transfers_insert_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'pg_catalog', <schema>, 'pg_temp'
+AS $function$
+DECLARE
+  e record;
+BEGIN
+  IF accounting_purging(NEW.ledger_id::text) THEN
+    RAISE EXCEPTION 'accounting: ledger % is being purged', NEW.ledger_id;
+  END IF;
+  SELECT transfer_count INTO e FROM accounting_entries WHERE id = NEW.entry_id;
+  -- seq is unique per entry, so seq in 1..transfer_count caps the rows at
+  -- transfer_count without counting them on every insert.
+  IF NEW.seq < 1 OR NEW.seq > e.transfer_count THEN
+    RAISE EXCEPTION 'accounting: entry % already has its % transfers (seq % is out of range)', NEW.entry_id, e.transfer_count, NEW.seq;
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM accounting_periods
+    WHERE ledger_id = NEW.ledger_id AND status = 'closed' AND ends_before > NEW.entry_date
+  ) THEN
+    RAISE EXCEPTION 'accounting: % is inside a closed period', NEW.entry_date;
+  END IF;
+  PERFORM accounting_transfer_side_ok(NEW.debit_account_id::bpchar, NEW.ledger_id::bpchar, NEW.currency::text, NEW.debit_party_type::text, NEW.debit_party_id::text);
+  PERFORM accounting_transfer_side_ok(NEW.credit_account_id::bpchar, NEW.ledger_id::bpchar, NEW.currency::text, NEW.credit_party_type::text, NEW.credit_party_id::text);
+  RETURN NEW;
+END
+$function$
+
+index accounting_accounts.accounting_accounts_ledger_id_code_unique: CREATE UNIQUE INDEX accounting_accounts_ledger_id_code_unique ON accounting_accounts USING btree (ledger_id, code)
+index accounting_accounts.accounting_accounts_ledger_id_id_unique: CREATE UNIQUE INDEX accounting_accounts_ledger_id_id_unique ON accounting_accounts USING btree (ledger_id, id)
+index accounting_accounts.accounting_accounts_ledger_id_type_index: CREATE INDEX accounting_accounts_ledger_id_type_index ON accounting_accounts USING btree (ledger_id, type)
+index accounting_accounts.accounting_accounts_parent_id_index: CREATE INDEX accounting_accounts_parent_id_index ON accounting_accounts USING btree (parent_id)
+index accounting_accounts.accounting_accounts_pkey: CREATE UNIQUE INDEX accounting_accounts_pkey ON accounting_accounts USING btree (id)
+index accounting_balance_locks.accounting_balance_locks_pkey: CREATE UNIQUE INDEX accounting_balance_locks_pkey ON accounting_balance_locks USING btree (account_id, currency, party_key)
+index accounting_currencies.accounting_currencies_pkey: CREATE UNIQUE INDEX accounting_currencies_pkey ON accounting_currencies USING btree (code)
+index accounting_entries.accounting_entries_id_ledger_id_entry_date_unique: CREATE UNIQUE INDEX accounting_entries_id_ledger_id_entry_date_unique ON accounting_entries USING btree (id, ledger_id, entry_date)
+index accounting_entries.accounting_entries_id_ledger_id_is_reversal_unique: CREATE UNIQUE INDEX accounting_entries_id_ledger_id_is_reversal_unique ON accounting_entries USING btree (id, ledger_id, is_reversal)
+index accounting_entries.accounting_entries_ledger_id_entry_date_id_index: CREATE INDEX accounting_entries_ledger_id_entry_date_id_index ON accounting_entries USING btree (ledger_id, entry_date, id)
+index accounting_entries.accounting_entries_ledger_id_number_unique: CREATE UNIQUE INDEX accounting_entries_ledger_id_number_unique ON accounting_entries USING btree (ledger_id, number)
+index accounting_entries.accounting_entries_period_id_index: CREATE INDEX accounting_entries_period_id_index ON accounting_entries USING btree (period_id)
+index accounting_entries.accounting_entries_pkey: CREATE UNIQUE INDEX accounting_entries_pkey ON accounting_entries USING btree (id)
+index accounting_entries.accounting_entries_reverses_entry_id_unique: CREATE UNIQUE INDEX accounting_entries_reverses_entry_id_unique ON accounting_entries USING btree (reverses_entry_id)
+index accounting_entries.accounting_entries_source_unique: CREATE UNIQUE INDEX accounting_entries_source_unique ON accounting_entries USING btree (ledger_id, source_type, source_id, purpose)
+index accounting_ledgers.accounting_ledgers_id_base_currency_unique: CREATE UNIQUE INDEX accounting_ledgers_id_base_currency_unique ON accounting_ledgers USING btree (id, base_currency)
+index accounting_ledgers.accounting_ledgers_owner_type_owner_id_index: CREATE INDEX accounting_ledgers_owner_type_owner_id_index ON accounting_ledgers USING btree (owner_type, owner_id)
+index accounting_ledgers.accounting_ledgers_pkey: CREATE UNIQUE INDEX accounting_ledgers_pkey ON accounting_ledgers USING btree (id)
+index accounting_period_balances.accounting_period_balances_account_idx: CREATE INDEX accounting_period_balances_account_idx ON accounting_period_balances USING btree (account_id, party_key, currency, period_id)
+index accounting_period_balances.accounting_period_balances_pkey: CREATE UNIQUE INDEX accounting_period_balances_pkey ON accounting_period_balances USING btree (period_id, account_id, currency, party_key)
+index accounting_periods.accounting_periods_id_ledger_id_unique: CREATE UNIQUE INDEX accounting_periods_id_ledger_id_unique ON accounting_periods USING btree (id, ledger_id)
+index accounting_periods.accounting_periods_ledger_id_key_unique: CREATE UNIQUE INDEX accounting_periods_ledger_id_key_unique ON accounting_periods USING btree (ledger_id, key)
+index accounting_periods.accounting_periods_ledger_id_starts_on_index: CREATE INDEX accounting_periods_ledger_id_starts_on_index ON accounting_periods USING btree (ledger_id, starts_on)
+index accounting_periods.accounting_periods_ledger_id_status_ends_before_index: CREATE INDEX accounting_periods_ledger_id_status_ends_before_index ON accounting_periods USING btree (ledger_id, status, ends_before)
+index accounting_periods.accounting_periods_pkey: CREATE UNIQUE INDEX accounting_periods_pkey ON accounting_periods USING btree (id)
+index accounting_sequences.accounting_sequences_pkey: CREATE UNIQUE INDEX accounting_sequences_pkey ON accounting_sequences USING btree (ledger_id, series, scope)
+index accounting_transfers.accounting_transfers_credit_currency_idx: CREATE INDEX accounting_transfers_credit_currency_idx ON accounting_transfers USING btree (credit_account_id, currency, entry_date, entry_id)
+index accounting_transfers.accounting_transfers_credit_idx: CREATE INDEX accounting_transfers_credit_idx ON accounting_transfers USING btree (credit_account_id, entry_date, entry_id)
+index accounting_transfers.accounting_transfers_credit_party_idx: CREATE INDEX accounting_transfers_credit_party_idx ON accounting_transfers USING btree (credit_account_id, credit_party_type, credit_party_id, entry_date, entry_id)
+index accounting_transfers.accounting_transfers_debit_currency_idx: CREATE INDEX accounting_transfers_debit_currency_idx ON accounting_transfers USING btree (debit_account_id, currency, entry_date, entry_id)
+index accounting_transfers.accounting_transfers_debit_idx: CREATE INDEX accounting_transfers_debit_idx ON accounting_transfers USING btree (debit_account_id, entry_date, entry_id)
+index accounting_transfers.accounting_transfers_debit_party_idx: CREATE INDEX accounting_transfers_debit_party_idx ON accounting_transfers USING btree (debit_account_id, debit_party_type, debit_party_id, entry_date, entry_id)
+index accounting_transfers.accounting_transfers_entry_id_seq_unique: CREATE UNIQUE INDEX accounting_transfers_entry_id_seq_unique ON accounting_transfers USING btree (entry_id, seq)
+index accounting_transfers.accounting_transfers_ledger_id_entry_date_index: CREATE INDEX accounting_transfers_ledger_id_entry_date_index ON accounting_transfers USING btree (ledger_id, entry_date)
+index accounting_transfers.accounting_transfers_pkey: CREATE UNIQUE INDEX accounting_transfers_pkey ON accounting_transfers USING btree (id)
+sequence accounting_transfers_id_seq: bigint 1 1 9223372036854775807 false
+trigger accounting_accounts.accounting_accounts_guard: CREATE TRIGGER accounting_accounts_guard BEFORE INSERT OR DELETE OR UPDATE ON accounting_accounts FOR EACH ROW EXECUTE FUNCTION accounting_accounts_guard() enabled O
+trigger accounting_accounts.accounting_accounts_purged: CREATE CONSTRAINT TRIGGER accounting_accounts_purged AFTER DELETE ON accounting_accounts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION accounting_purge_complete() enabled O
+trigger accounting_currencies.accounting_currencies_guard: CREATE TRIGGER accounting_currencies_guard BEFORE UPDATE ON accounting_currencies FOR EACH ROW EXECUTE FUNCTION accounting_currencies_guard() enabled O
+trigger accounting_entries.accounting_entries_append_only: CREATE TRIGGER accounting_entries_append_only BEFORE DELETE OR UPDATE ON accounting_entries FOR EACH ROW EXECUTE FUNCTION accounting_refuse_change() enabled O
+trigger accounting_entries.accounting_entries_complete: CREATE CONSTRAINT TRIGGER accounting_entries_complete AFTER INSERT ON accounting_entries DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION accounting_entry_complete() enabled O
+trigger accounting_entries.accounting_entries_insert_guard: CREATE TRIGGER accounting_entries_insert_guard BEFORE INSERT ON accounting_entries FOR EACH ROW EXECUTE FUNCTION accounting_entries_insert_guard() enabled O
+trigger accounting_entries.accounting_entries_no_truncate: CREATE TRIGGER accounting_entries_no_truncate BEFORE TRUNCATE ON accounting_entries FOR EACH STATEMENT EXECUTE FUNCTION accounting_refuse_truncate() enabled O
+trigger accounting_entries.accounting_entries_purged: CREATE CONSTRAINT TRIGGER accounting_entries_purged AFTER DELETE ON accounting_entries DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION accounting_purge_complete() enabled O
+trigger accounting_ledgers.accounting_ledgers_guard: CREATE TRIGGER accounting_ledgers_guard BEFORE UPDATE ON accounting_ledgers FOR EACH ROW EXECUTE FUNCTION accounting_ledgers_guard() enabled O
+trigger accounting_period_balances.accounting_period_balances_append_only: CREATE TRIGGER accounting_period_balances_append_only BEFORE DELETE OR UPDATE ON accounting_period_balances FOR EACH ROW EXECUTE FUNCTION accounting_refuse_change() enabled O
+trigger accounting_period_balances.accounting_period_balances_insert_guard: CREATE TRIGGER accounting_period_balances_insert_guard BEFORE INSERT ON accounting_period_balances FOR EACH ROW EXECUTE FUNCTION accounting_period_balances_insert_guard() enabled O
+trigger accounting_period_balances.accounting_period_balances_no_truncate: CREATE TRIGGER accounting_period_balances_no_truncate BEFORE TRUNCATE ON accounting_period_balances FOR EACH STATEMENT EXECUTE FUNCTION accounting_refuse_truncate() enabled O
+trigger accounting_period_balances.accounting_period_balances_purged: CREATE CONSTRAINT TRIGGER accounting_period_balances_purged AFTER DELETE ON accounting_period_balances DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION accounting_purge_complete() enabled O
+trigger accounting_periods.accounting_periods_guard: CREATE TRIGGER accounting_periods_guard BEFORE INSERT OR DELETE OR UPDATE ON accounting_periods FOR EACH ROW EXECUTE FUNCTION accounting_periods_guard() enabled O
+trigger accounting_periods.accounting_periods_no_truncate: CREATE TRIGGER accounting_periods_no_truncate BEFORE TRUNCATE ON accounting_periods FOR EACH STATEMENT EXECUTE FUNCTION accounting_refuse_truncate() enabled O
+trigger accounting_periods.accounting_periods_purged: CREATE CONSTRAINT TRIGGER accounting_periods_purged AFTER DELETE ON accounting_periods DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((((old.status)::text <> 'open'::text) OR (old.soft_closed_at IS NOT NULL) OR (old.reopened_at IS NOT NULL))) EXECUTE FUNCTION accounting_purge_complete() enabled O
+trigger accounting_sequences.accounting_sequences_guard: CREATE TRIGGER accounting_sequences_guard BEFORE DELETE OR UPDATE ON accounting_sequences FOR EACH ROW EXECUTE FUNCTION accounting_sequences_guard() enabled O
+trigger accounting_sequences.accounting_sequences_no_truncate: CREATE TRIGGER accounting_sequences_no_truncate BEFORE TRUNCATE ON accounting_sequences FOR EACH STATEMENT EXECUTE FUNCTION accounting_refuse_truncate() enabled O
+trigger accounting_sequences.accounting_sequences_purged: CREATE CONSTRAINT TRIGGER accounting_sequences_purged AFTER DELETE ON accounting_sequences DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION accounting_purge_complete() enabled O
+trigger accounting_transfers.accounting_transfers_append_only: CREATE TRIGGER accounting_transfers_append_only BEFORE DELETE OR UPDATE ON accounting_transfers FOR EACH ROW EXECUTE FUNCTION accounting_refuse_change() enabled O
+trigger accounting_transfers.accounting_transfers_insert_guard: CREATE TRIGGER accounting_transfers_insert_guard BEFORE INSERT ON accounting_transfers FOR EACH ROW EXECUTE FUNCTION accounting_transfers_insert_guard() enabled O
+trigger accounting_transfers.accounting_transfers_no_truncate: CREATE TRIGGER accounting_transfers_no_truncate BEFORE TRUNCATE ON accounting_transfers FOR EACH STATEMENT EXECUTE FUNCTION accounting_refuse_truncate() enabled O
+trigger accounting_transfers.accounting_transfers_purged: CREATE CONSTRAINT TRIGGER accounting_transfers_purged AFTER DELETE ON accounting_transfers DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION accounting_purge_complete() enabled O
+view accounting_transfer_sides:  SELECT id AS transfer_id,
+    entry_id,
+    ledger_id,
+    entry_date,
+    seq,
+    'debit'::text AS side,
+    debit_account_id AS account_id,
+    debit_party_type AS party_type,
+    debit_party_id AS party_id,
+    currency,
+    amount,
+    base_amount,
+    debit_memo AS memo,
+    kind
+   FROM accounting_transfers t
+UNION ALL
+ SELECT id AS transfer_id,
+    entry_id,
+    ledger_id,
+    entry_date,
+    seq,
+    'credit'::text AS side,
+    credit_account_id AS account_id,
+    credit_party_type AS party_type,
+    credit_party_id AS party_id,
+    currency,
+    (- amount) AS amount,
+    (- base_amount) AS base_amount,
+    credit_memo AS memo,
+    kind
+   FROM accounting_transfers t;

@@ -13,6 +13,9 @@ pub struct MonthlyCalendar {
 }
 
 impl MonthlyCalendar {
+    /// The name a ledger stores for this calendar: the class of the PHP package, so that both read each other's books.
+    pub const NAME: &str = r"Jd1378\Accounting\Periods\MonthlyCalendar";
+
     /// A calendar whose fiscal year starts in `fiscal_year_start_month` (1 to 12).
     pub fn new(fiscal_year_start_month: u8) -> Result<Self> {
         Ok(Self { start_month: assert_start_month(fiscal_year_start_month)? })

@@ -6,12 +6,27 @@
 #[cfg(not(any(feature = "postgres", feature = "sqlite")))]
 compile_error!("general-ledger needs at least one of the features `postgres` and `sqlite`.");
 
+mod clock;
+mod config;
+mod db;
 mod domain;
 mod error;
 
+pub use clock::{Clock, SystemClock};
+pub use config::Config;
+pub use db::Conn;
+#[cfg(feature = "postgres")]
+pub use db::schema::POSTGRES_SCHEMA;
+#[cfg(feature = "sqlite")]
+pub use db::schema::SQLITE_SCHEMA;
+pub use db::schema::install;
+pub use domain::account::{Account, AccountRules, AccountType, PartyRule};
 pub use domain::allocation::allocate;
 pub use domain::breach::{Breach, InvariantReport, Severity};
 pub use domain::calendar::{JalaliMonthlyCalendar, MonthlyCalendar, PeriodCalendar};
+pub use domain::entry::{Entry, EntryPreview, Transfer};
+pub use domain::ledger::{Currency, Ledger};
 pub use domain::pairer::{PairedTransfer, ResolvedLine, TransferKind};
+pub use domain::period::{Period, PeriodStatus};
 pub use domain::reference::{AsReference, Reference};
 pub use error::{Error, InsufficientBalance, Result};
