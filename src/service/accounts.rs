@@ -157,13 +157,14 @@ impl AccountChange {
         self
     }
 
-    /// Archives it (ordinary postings to it are refused, its history stays), or brings it back.
+    /// Archives it (ordinary postings to it are refused, its history stays), or brings it back. One that is archived
+    /// already keeps its time.
     pub fn archived(mut self, archived: bool) -> Self {
         self.archived = Some(archived);
         self
     }
 
-    /// Data of your own.
+    /// Data of your own: a JSON object, at most 127 levels deep.
     pub fn meta(mut self, meta: Option<Value>) -> Self {
         self.meta = Some(meta);
         self
@@ -420,21 +421,34 @@ impl Accounting {
             assert_valid_parent(conn, &wanted, true).await?;
         }
         assert_revaluable(&wanted)?;
+        if let Some(Some(meta)) = &change.meta {
+            json::assert_meta(meta, "An account's meta")?;
+        }
         if is_same(&stored, &wanted) {
             return Ok(stored); // no lock, and `updated_at` stays
         }
-        if wanted.rules != stored.rules {
-            // What follows must see a first posting or child committed meanwhile.
-            conn.assert_read_committed(&format!("Changing account {}'s posting rules", stored.code)).await?;
+        // The change is applied to the row as it is after the wait for its lock, not to one read before.
+        let mut lock = if wanted.rules == stored.rules { Lock::Row } else { Lock::Exclusive };
+        let (stored, wanted) = loop {
+            if lock == Lock::Exclusive {
+                // What follows must see a first posting or child committed meanwhile. Postings share-lock their accounts:
+                // wait for one in flight, so its transfers are seen, and keep new ones out until this commits.
+                conn.assert_read_committed(&format!("Changing account {}'s posting rules", stored.code)).await?;
+            }
+            let stored = accounts::find(conn, &account.id, lock).await?.ok_or_else(gone)?;
+            let wanted = change.apply(&stored, now);
+            if lock == Lock::Exclusive || wanted.rules == stored.rules {
+                break (stored, wanted);
+            }
+            lock = Lock::Exclusive; // its rules changed meanwhile, and this change turns them back
+        };
+        if wanted.parent_id != stored.parent_id {
+            assert_valid_parent(conn, &wanted, true).await?; // again: it may have moved meanwhile
         }
-        // Postings share-lock their accounts: wait for one in flight, so its transfers are seen, and keep new ones out until
-        // this commits. The change is applied to the row as it is then, not to one read before the wait.
-        let stored = accounts::find(conn, &account.id, Lock::Exclusive).await?.ok_or_else(gone)?;
-        let wanted = change.apply(&stored, now);
         if wanted.rules != stored.rules {
             assert_rules_changeable(conn, &stored, &wanted).await?;
         }
-        accounts::update(conn, &wanted, now).await?;
+        accounts::update(conn, &wanted, change.meta.is_some(), now).await?;
         accounts::find(conn, &account.id, Lock::None).await?.ok_or_else(gone)
     }
 }

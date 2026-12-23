@@ -259,17 +259,25 @@ impl Accounting {
             return Ok(stored); // no lock, and `updated_at` stays
         }
         if settings(&wanted) == settings(&stored) {
-            ledgers::update_labels(conn, &wanted, self.now()).await?;
-        } else {
-            // The checks below must see an entry, period or transfer committed meanwhile.
-            conn.assert_read_committed("Changing a ledger's settings").await?;
-            // Postings share-lock the ledger: wait for one in flight, so its rows are seen, and keep new ones out until this
-            // change commits.
-            let stored = ledgers::lock_exclusive(conn, id).await?;
+            // Applied to the row as it is after the wait for its lock: another change may have committed meanwhile.
+            let stored = ledgers::lock_row(conn, id).await?;
             let wanted = change.apply(&stored);
-            assert_settings_changeable(conn, &stored, &wanted).await?;
-            ledgers::update(conn, &wanted, self.now()).await?;
+            if settings(&wanted) == settings(&stored) {
+                ledgers::update_labels(conn, &wanted, self.now()).await?;
+                return ledgers::find(conn, id).await?.ok_or_else(|| gone(id));
+            }
         }
+        // The checks below must see an entry, period or transfer committed meanwhile.
+        conn.assert_read_committed("Changing a ledger's settings").await?;
+        // Postings share-lock the ledger: wait for one in flight, so its rows are seen, and keep new ones out until this
+        // change commits.
+        let stored = ledgers::lock_exclusive(conn, id).await?;
+        let wanted = change.apply(&stored);
+        assert_settings_changeable(conn, &stored, &wanted).await?;
+        if wanted.base_currency != stored.base_currency {
+            currencies::decimals(conn, &wanted.base_currency).await?; // an unknown one is refused by name, not by a foreign key
+        }
+        ledgers::update(conn, &wanted, self.now()).await?;
         ledgers::find(conn, id).await?.ok_or_else(|| gone(id))
     }
 
@@ -290,6 +298,11 @@ impl Accounting {
         }
         if wanted.timezone != stored.timezone {
             assert_timezone(&wanted.timezone)?;
+        }
+        if wanted.exchange_account != stored.exchange_account
+            && let Some(code) = &wanted.exchange_account
+        {
+            text::assert_storable(code, "An exchange account code", Some(32))?;
         }
         Ok(())
     }

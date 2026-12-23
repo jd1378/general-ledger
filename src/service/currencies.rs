@@ -46,6 +46,11 @@ impl Accounting {
         currencies::find(&mut conn.into(), code).await
     }
 
+    /// Every defined currency, by code.
+    pub async fn currencies(&self, conn: impl Into<Conn<'_>>) -> Result<Vec<Currency>> {
+        currencies::all(&mut conn.into()).await
+    }
+
     /// Changes the name of a currency. Its code and decimals never change.
     pub async fn rename_currency(&self, conn: impl Into<Conn<'_>>, code: &str, name: Option<&str>) -> Result<Currency> {
         let mut conn = conn.into();

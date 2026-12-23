@@ -305,12 +305,10 @@ impl EntryDraft {
         Ok(self)
     }
 
-    /// Data of your own: a JSON object. Not part of what makes two postings the same. No personal data: it can never be
-    /// erased.
+    /// Data of your own: a JSON object, at most 127 levels deep. Not part of what makes two postings the same. No personal
+    /// data: it can never be erased.
     pub fn meta(mut self, meta: Value) -> Result<Self> {
-        if !meta.is_object() {
-            return Err(Error::InvalidArgument("An entry's meta is a JSON object.".into()));
-        }
+        json::assert_meta(&meta, "An entry's meta")?;
         self.meta = Some(meta);
         Ok(self)
     }

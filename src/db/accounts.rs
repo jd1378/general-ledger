@@ -9,8 +9,19 @@ use crate::domain::account::{Account, AccountRules, AccountType, PartyRule};
 use crate::domain::json;
 use crate::error::Result;
 
-const COLUMNS: &str = "id, ledger_id, code, name, type, contra, parent_id, is_postable, parties, fixed_currency, \
-    revaluable, never_negative, archived_at, cast(meta as text) as meta, created_at, updated_at";
+macro_rules! columns {
+    ($meta:literal) => {
+        concat!(
+            "id, ledger_id, code, name, type, contra, parent_id, is_postable, parties, fixed_currency, revaluable, ",
+            "never_negative, archived_at, created_at, updated_at, cast(",
+            $meta,
+            " as text) as meta"
+        )
+    };
+}
+const COLUMNS: &str = columns!("meta");
+/// For postings: they need the rules, and must not depend on what the application keeps in `meta`.
+const WITHOUT_META: &str = columns!("null");
 
 fn read(row: &Row) -> Result<Account> {
     let (account_type, parties) = (row.text("type")?, row.text("parties")?);
@@ -43,6 +54,8 @@ pub(crate) enum Lock {
     None,
     /// By whoever relies on its rules: a change of them waits.
     Shared,
+    /// By a change of anything else: a posting waits too, but a hard close, which only refers to the account, does not.
+    Row,
     /// By a change of its rules: postings wait.
     Exclusive,
 }
@@ -51,6 +64,7 @@ fn lock_clause(conn: &Conn<'_>, lock: Lock) -> &'static str {
     match lock {
         Lock::None => "",
         Lock::Shared => conn.for_share(),
+        Lock::Row => conn.for_no_key_update(),
         Lock::Exclusive => conn.for_update(),
     }
 }
@@ -74,7 +88,7 @@ pub(crate) async fn find_by_code(
 }
 
 /// The accounts with these codes, share-locked: a concurrent change of an account's rules waits for this posting. By
-/// code; a code without an account is left out.
+/// code, without their `meta`; a code without an account is left out.
 pub(crate) async fn lock_shared(
     conn: &mut Conn<'_>,
     ledger_id: &str,
@@ -84,7 +98,7 @@ pub(crate) async fn lock_shared(
     codes.sort_unstable();
     codes.dedup();
     let sql = format!(
-        "select {COLUMNS} from accounting_accounts where ledger_id = $1 and {}{}",
+        "select {WITHOUT_META} from accounting_accounts where ledger_id = $1 and {}{}",
         conn.any("code", 2),
         conn.for_share()
     );
@@ -139,13 +153,14 @@ pub(crate) async fn insert_if_missing(conn: &mut Conn<'_>, account: &Account, no
     Ok(())
 }
 
-/// Writes every column that may change.
-pub(crate) async fn update(conn: &mut Conn<'_>, account: &Account, now: Timestamp) -> Result<()> {
+/// Writes every column that may change; `meta` only when it does, since a number that Rust cannot hold exactly would come
+/// back different.
+pub(crate) async fn update(conn: &mut Conn<'_>, account: &Account, new_meta: bool, now: Timestamp) -> Result<()> {
     let meta = account.meta.as_ref().map(json::encode_meta);
     conn.execute(
         "update accounting_accounts set name = $2, contra = $3, parent_id = $4, is_postable = $5, parties = $6, \
-         fixed_currency = $7, revaluable = $8, never_negative = $9, archived_at = $10, meta = $11, updated_at = $12 \
-         where id = $1",
+         fixed_currency = $7, revaluable = $8, never_negative = $9, archived_at = $10, \
+         meta = case when $11 then $12 else meta end, updated_at = $13 where id = $1",
         &[
             Val::Id(&account.id),
             Val::Text(&account.name),
@@ -157,6 +172,7 @@ pub(crate) async fn update(conn: &mut Conn<'_>, account: &Account, now: Timestam
             Val::Bool(account.revaluable),
             Val::Bool(account.rules.never_negative),
             Val::OptTime(account.archived_at),
+            Val::Bool(new_meta),
             Val::Json(meta.as_deref()),
             Val::Seconds(now),
         ],

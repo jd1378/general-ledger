@@ -6,6 +6,8 @@ use std::fmt::Write as _;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
+use crate::error::{Error, Result};
+
 /// A JSON string: `/` escaped, everything outside ASCII as \uXXXX (UTF-16, lower-case hex).
 pub(crate) fn string(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
@@ -51,6 +53,27 @@ pub(crate) fn encode_meta(meta: &Value) -> String {
     let mut out = String::new();
     push_value(&mut out, meta);
     out
+}
+
+/// How deep a `meta` may nest: what `serde_json` still reads back.
+const META_DEPTH: usize = 127;
+
+/// `meta` is an object that can be read back.
+pub(crate) fn assert_meta(meta: &Value, what: &str) -> Result<()> {
+    fn fits(value: &Value, levels: usize) -> bool {
+        match value {
+            Value::Array(items) => levels > 0 && items.iter().all(|item| fits(item, levels - 1)),
+            Value::Object(fields) => levels > 0 && fields.values().all(|item| fits(item, levels - 1)),
+            _ => true,
+        }
+    }
+    if !meta.is_object() {
+        return Err(Error::InvalidArgument(format!("{what} is a JSON object.")));
+    }
+    if !fits(meta, META_DEPTH) {
+        return Err(Error::InvalidArgument(format!("{what} nests at most {META_DEPTH} levels deep.")));
+    }
+    Ok(())
 }
 
 /// The `meta` a stored text holds: an empty one is an object again.
@@ -123,6 +146,19 @@ pub(crate) fn fingerprint(head: &str, mut parts: Vec<String>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn meta_that_is_taken_can_be_read_back() {
+        let nested =
+            |levels: usize| (1..levels).fold(serde_json::json!({}), |inner, _| serde_json::json!({ "a": inner }));
+        assert!(assert_meta(&nested(META_DEPTH), "It").is_ok());
+        assert!(decode_meta(&encode_meta(&nested(META_DEPTH))).is_ok());
+        let refused = assert_meta(&nested(META_DEPTH + 1), "It").unwrap_err();
+        assert_eq!("It nests at most 127 levels deep.", refused.to_string());
+        for other in [serde_json::json!([]), serde_json::json!("text"), serde_json::json!(1), Value::Null] {
+            assert_eq!("It is a JSON object.", assert_meta(&other, "It").unwrap_err().to_string());
+        }
+    }
 
     /// As PHP 8.4 prints them.
     #[test]

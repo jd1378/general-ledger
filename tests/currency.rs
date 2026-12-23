@@ -23,6 +23,13 @@ db_tests! {
         assert!(ctx.accounting.currency(&mut ctx.db, "USD").await.unwrap().is_some());
     }
 
+    /// Not in the PHP package, which asks its model.
+    async fn all_currencies_are_listed_by_code(mut ctx: Ctx) {
+        let codes: Vec<String> =
+            ctx.accounting.currencies(&mut ctx.db).await.unwrap().into_iter().map(|c| c.code).collect();
+        assert_eq!(["EUR", "USD", "USDT"], codes[..]);
+    }
+
     async fn codes_and_decimals_are_checked(mut ctx: Ctx) {
         for (code, decimals) in [("USD\n", 2), ("usd", 2), ("X", 2), ("ABC", 9)] {
             assert_refused!(ctx.accounting.define_currency(&mut ctx.db, code, decimals, None).await, InvalidArgument);

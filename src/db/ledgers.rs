@@ -47,6 +47,12 @@ pub(crate) async fn lock_shared(conn: &mut Conn<'_>, id: &str) -> Result<Ledger>
     found(conn.fetch_optional(sql, &[Val::Id(id)]).await?, id)
 }
 
+/// The ledger's current row, locked as an update of it locks it: no change of another transaction gets lost.
+pub(crate) async fn lock_row(conn: &mut Conn<'_>, id: &str) -> Result<Ledger> {
+    let sql = format!("select {COLUMNS} from accounting_ledgers where id = $1{}", conn.for_no_key_update());
+    found(conn.fetch_optional(sql, &[Val::Id(id)]).await?, id)
+}
+
 /// The ledger's current row, locked against every posting until the transaction ends: closes, reopens, revaluation, the
 /// year-end close, a purge and a change of its settings.
 pub(crate) async fn lock_exclusive(conn: &mut Conn<'_>, id: &str) -> Result<Ledger> {
@@ -88,7 +94,7 @@ pub(crate) async fn insert(conn: &mut Conn<'_>, ledger: &Ledger, now: jiff::Time
     Ok(())
 }
 
-/// Writes the name and the owner only: the settings may be changing in another transaction.
+/// Writes the name and the owner only. The caller holds the lock of the row.
 pub(crate) async fn update_labels(conn: &mut Conn<'_>, ledger: &Ledger, now: jiff::Timestamp) -> Result<()> {
     conn.execute(
         "update accounting_ledgers set name = $2, owner_type = $3, owner_id = $4, updated_at = $5 where id = $1",

@@ -38,6 +38,11 @@ pub(crate) use value::{Row, Val};
 ///
 /// Open your transactions with sqlx (`begin()`), not with a `BEGIN` of your own: sqlx has to know about them, or the
 /// call would commit your transaction instead of using a savepoint.
+///
+/// **Roll your transaction back when you stop waiting for a call** (a timeout, `select!`), as you would after an error of
+/// the connection. A call that is dropped at the wrong moment ends your transaction without an error (seen with sqlx
+/// 0.9.1): what you did before it is gone, and what you do after it is saved at once, whatever `commit()` answers. A
+/// timeout around the whole transaction is safe.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Conn<'c> {
@@ -186,6 +191,12 @@ impl Conn<'_> {
     /// A transaction, or a savepoint inside the caller's. On SQLite the outermost one takes the write lock at once: one
     /// that starts by reading could not upgrade once another writer committed, and would fail instead of wait.
     pub(crate) async fn begin(&mut self) -> Result<Tx<'_>> {
+        if self.is_postgres() && self.is_in_transaction() {
+            // When a statement of the caller failed, and it went on, this read fails, and so does everything after it. The
+            // savepoint would fail too, but sqlx 0.9.1 then rolls back twice: the caller's transaction ends without an
+            // error, and what follows is committed one by one.
+            self.execute("select 1", &[]).await?;
+        }
         Ok(match self {
             #[cfg(feature = "postgres")]
             Self::Postgres(c) => Tx::Postgres(c.begin().await?),
@@ -313,6 +324,11 @@ impl Conn<'_> {
     /// Exclusive row lock until the transaction ends.
     pub(crate) fn for_update(&self) -> &'static str {
         if self.is_postgres() { " for update" } else { "" }
+    }
+
+    /// The lock an update of the row takes by itself, taken before: rows that refer to this one can still be written.
+    pub(crate) fn for_no_key_update(&self) -> &'static str {
+        if self.is_postgres() { " for no key update" } else { "" }
     }
 
     /// `column in (the list bound as parameter n)`, for a [`Val::Ids`] or [`Val::Texts`]: one parameter whatever the

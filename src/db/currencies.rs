@@ -23,6 +23,11 @@ pub(crate) async fn find(conn: &mut Conn<'_>, code: &str) -> Result<Option<Curre
         .transpose()
 }
 
+pub(crate) async fn all(conn: &mut Conn<'_>) -> Result<Vec<Currency>> {
+    let sql = format!("select code, decimals, name from accounting_currencies order by code{}", conn.byte_order());
+    conn.fetch_all(sql, &[]).await?.iter().map(read).collect()
+}
+
 /// The decimals of a defined currency; refuses an unknown one. Not cached: a worker would keep accepting a currency another
 /// process deleted, for one primary-key read per posting.
 pub(crate) async fn decimals(conn: &mut Conn<'_>, code: &str) -> Result<u8> {
