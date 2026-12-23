@@ -12,6 +12,15 @@ pub(crate) fn storable(date: Date) -> Result<Date> {
     Ok(date)
 }
 
+/// A swapped range is refused, not read as an empty report.
+pub(crate) fn range(from: Date, to: Date) -> Result<(Date, Date)> {
+    let (from, to) = (storable(from)?, storable(to)?);
+    if from > to {
+        return Err(Error::InvalidArgument(format!("Date range starts after it ends ({from} > {to}).")));
+    }
+    Ok((from, to))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

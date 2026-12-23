@@ -262,7 +262,8 @@ async fn certificate(conn: &mut Conn<'_>, source: &str, period_id: &str, entry_c
         hash.add(&PeriodTotal {
             account_id: row.text("account_id")?,
             currency: row.text("currency")?,
-            party_key: row.text("party_key")?,
+            // NULL when a raw write gave a party an id but no type; another check reports that row.
+            party_key: row.opt_text("party_key")?.unwrap_or_default(),
             net_amount: row.sum("net_amount")?,
             base_debit: row.sum("base_debit")?,
             base_credit: row.sum("base_credit")?,

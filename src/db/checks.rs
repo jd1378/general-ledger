@@ -40,6 +40,15 @@ pub(crate) async fn read_one_snapshot(conn: &mut Conn<'_>) -> Result<()> {
     Ok(())
 }
 
+/// Ledgers whose row is gone while their accounts are still there. Foreign keys refuse that: only a bypass leaves one.
+pub(crate) async fn lost_ledgers(conn: &mut Conn<'_>) -> Result<Vec<String>> {
+    let sql = format!(
+        "select distinct a.ledger_id as id from accounting_accounts a
+         where not exists (select 1 from accounting_ledgers l where l.id = a.ledger_id) limit {LIMIT}"
+    );
+    ids(conn, sql, &[]).await
+}
+
 /// The ids of the next ledgers after `after`, at most 100.
 pub(crate) async fn ledger_ids(conn: &mut Conn<'_>, after: &str) -> Result<Vec<String>> {
     ids(conn, "select id from accounting_ledgers where id > $1 order by id limit 100".to_owned(), &[Val::Text(after)])
@@ -69,7 +78,7 @@ pub(crate) struct IncompleteEntry {
 pub(crate) async fn incomplete_entries(conn: &mut Conn<'_>, ledger_id: &str) -> Result<Vec<IncompleteEntry>> {
     let sql = format!(
         "select e.id, e.transfer_count as declared, count(t.id) as n from accounting_entries e
-         left join accounting_transfers t on t.entry_id = e.id where e.ledger_id = $1
+         left join accounting_transfers t on t.entry_id = e.id and t.ledger_id = e.ledger_id where e.ledger_id = $1
          group by e.id, e.transfer_count
          having count(t.id) <> e.transfer_count or e.transfer_count < 1 or min(t.seq) < 1 or max(t.seq) > e.transfer_count
          limit {LIMIT}"
@@ -163,13 +172,14 @@ pub(crate) async fn sides_breaking_account_rules(
     .await
 }
 
-/// A period row as stored, whatever its status says.
+/// A period row as stored, whatever its status says. One value that cannot be read does not hide the other rows.
 pub(crate) struct StoredPeriod {
     pub(crate) id: String,
     pub(crate) key: String,
     pub(crate) fiscal_year: String,
-    pub(crate) starts_on: Date,
-    pub(crate) ends_before: Date,
+    /// `None`: no date, or one no calendar here has (on PostgreSQL, past the year 9999).
+    pub(crate) starts_on: Option<Date>,
+    pub(crate) ends_before: Option<Date>,
     pub(crate) status: String,
     pub(crate) entry_count: Option<i64>,
     pub(crate) checksum: Option<String>,
@@ -184,10 +194,10 @@ fn stored_period(row: &Row) -> Result<StoredPeriod> {
         id: row.text("id")?,
         key: row.text("key")?,
         fiscal_year: row.text("fiscal_year")?,
-        starts_on: row.date("starts_on")?,
-        ends_before: row.date("ends_before")?,
+        starts_on: row.date("starts_on").ok(),
+        ends_before: row.date("ends_before").ok(),
         status: row.text("status")?,
-        entry_count: row.opt_int("entry_count")?,
+        entry_count: row.opt_int("entry_count").unwrap_or(None),
         checksum: row.opt_text("checksum")?,
     })
 }
@@ -209,6 +219,14 @@ pub(crate) async fn entries_outside_their_period(conn: &mut Conn<'_>, ledger_id:
     let sql = format!(
         "select e.id from accounting_entries e join accounting_periods p on p.id = e.period_id where e.ledger_id = $1
            and (p.ledger_id <> e.ledger_id or e.entry_date < p.starts_on or e.entry_date >= p.ends_before) limit {LIMIT}"
+    );
+    ids(conn, sql, &[Val::Id(ledger_id)]).await
+}
+
+pub(crate) async fn entries_without_a_period(conn: &mut Conn<'_>, ledger_id: &str) -> Result<Vec<String>> {
+    let sql = format!(
+        "select e.id from accounting_entries e where e.ledger_id = $1
+           and not exists (select 1 from accounting_periods p where p.id = e.period_id) limit {LIMIT}"
     );
     ids(conn, sql, &[Val::Id(ledger_id)]).await
 }

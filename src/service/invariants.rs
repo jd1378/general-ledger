@@ -166,6 +166,11 @@ impl Accounting {
                     }
                     page = checks::ledger_ids(&mut conn, &last).await?;
                 }
+                for id in checks::lost_ledgers(&mut conn).await? {
+                    let message = "the ledger is gone, but its accounts are still there; nothing of it was checked";
+                    breaches.push(Breach::new("ledger_exists", id, message));
+                    checked += 1;
+                }
             }
         }
         if checked == 0 {
@@ -189,7 +194,18 @@ impl Accounting {
     }
 
     async fn check_ledger(&self, conn: &mut Conn<'_>, id: &str, breaches: &mut Vec<Breach>) -> Result<()> {
-        let Some(ledger) = ledgers::find(conn, id).await? else {
+        let found = match ledgers::find(conn, id).await {
+            // One damaged row must not keep the other ledgers from being checked.
+            Err(Error::Database(e @ (sqlx::Error::ColumnDecode { .. } | sqlx::Error::Decode(_)))) => {
+                breaches.push(
+                    Breach::new("ledger_exists", id, format!("the ledger cannot be read; nothing was checked: {e}"))
+                        .severity(Severity::Unchecked),
+                );
+                return Ok(());
+            }
+            found => found?,
+        };
+        let Some(ledger) = found else {
             breaches.push(
                 Breach::new("ledger_exists", id, "the ledger does not exist; nothing was checked")
                     .severity(Severity::Unchecked),
@@ -262,12 +278,13 @@ impl Accounting {
                 }
                 Err(e) => return Err(e),
             };
-            if (start, end) != (p.starts_on, p.ends_before) {
+            if (Some(start), Some(end)) != (p.starts_on, p.ends_before) {
+                let shown = |day: Option<jiff::civil::Date>| day.map_or("unreadable".to_owned(), |day| day.to_string());
                 found.integrity(
                     format!("period {} bounds disagree with the calendar", p.key),
                     json!({
                         "period": p.key,
-                        "stored": [p.starts_on.to_string(), p.ends_before.to_string()],
+                        "stored": [shown(p.starts_on), shown(p.ends_before)],
                         "calendar": [start.to_string(), end.to_string()],
                     }),
                 );
@@ -290,6 +307,10 @@ impl Accounting {
 
         let outside = checks::entries_outside_their_period(conn, &ledger.id).await?;
         found.entries(&outside, "is dated outside its period", "entries dated outside their period");
+
+        // Balances are read by period where they can be, so a report may leave these out.
+        let lost = checks::entries_without_a_period(conn, &ledger.id).await?;
+        found.entries(&lost, "belongs to a period that is gone", "entries whose period is gone");
 
         // PostgreSQL's entry guard refuses these; on SQLite a raw write or a raw change of starts_on can leave one.
         let start = ledger.starts_on;

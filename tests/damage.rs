@@ -1,0 +1,144 @@
+//! Books that something damaged around the crate. PostgreSQL refuses most of it, so its guards are switched off here:
+//! whoever owns the tables can do that. The PHP package has no tests for these.
+
+mod common;
+
+use common::{Ctx, assert_refused, day, db_tests, sale};
+use general_ledger::{AccountChange, Severity};
+
+/// Drops every CHECK constraint of the books.
+const NO_CHECKS: &str = "do $$ declare c record; begin
+    for c in select conrelid::regclass as books, conname from pg_constraint
+             where contype = 'c' and connamespace = current_schema()::regnamespace loop
+      execute format('alter table %s drop constraint %I', c.books, c.conname);
+    end loop; end $$";
+
+/// Runs a raw write past every guard of the database.
+async fn damage(ctx: &mut Ctx, sql: &str) {
+    let (before, after) = if ctx.is_postgres() {
+        (format!("{NO_CHECKS}; set session_replication_role = replica"), "set session_replication_role = origin")
+    } else {
+        ("pragma foreign_keys = off".into(), "pragma foreign_keys = on")
+    };
+    ctx.db.exec(before).await;
+    ctx.db.exec(sql).await;
+    ctx.db.exec(after).await;
+}
+
+/// "severity invariant: message", without ids.
+async fn findings(ctx: &mut Ctx) -> Vec<String> {
+    let report = ctx.accounting.verify(&mut ctx.db, None).await.unwrap();
+    let text = |b: &general_ledger::Breach| {
+        let words: Vec<&str> = b.message.split(' ').filter(|word| word.len() != 26).collect();
+        format!("{} {}: {}", b.severity.as_str(), b.invariant, words.join(" "))
+    };
+    report.breaches.iter().map(text).collect()
+}
+
+/// A date that PostgreSQL stores and this crate cannot read.
+const UNREADABLE: &str = "10000-01-01";
+
+db_tests! {
+    async fn a_ledger_that_cannot_be_read_does_not_hide_the_others(mut ctx: Ctx) {
+        let other = ctx.other_ledger("Other", "UTC").await;
+        let entry = ctx.post(&sale("S1", 100, "2026-01-10")).await.unwrap();
+        damage(&mut ctx, &format!("update accounting_ledgers set starts_on = '{UNREADABLE}' where id = '{}'", other.id)).await;
+        damage(&mut ctx, &format!("delete from accounting_transfers where entry_id = '{}'", entry.id)).await;
+        let report = ctx.accounting.verify(&mut ctx.db, None).await.unwrap();
+        let of = |id: &str| report.breaches.iter().filter(|b| b.ledger_id == id).collect::<Vec<_>>();
+        assert!(of(&ctx.ledger.id).iter().any(|b| b.message.contains("has 0 of its 1 transfers")));
+        assert_eq!(1, of(&other.id).len());
+        assert_eq!(Severity::Unchecked, of(&other.id)[0].severity);
+        assert!(of(&other.id)[0].message.starts_with("the ledger cannot be read"), "{report:?}");
+        assert_eq!(1, report.exit_code());
+    }
+
+    async fn a_period_that_cannot_be_read_does_not_hide_the_others(mut ctx: Ctx) {
+        ctx.post(&sale("S1", 100, "2026-01-10")).await.unwrap();
+        ctx.post(&sale("S2", 100, "2026-02-10")).await.unwrap();
+        ctx.post(&sale("S3", 100, "2026-03-10")).await.unwrap();
+        ctx.hard_close("2026-01").await.unwrap();
+        ctx.hard_close("2026-02").await.unwrap();
+        damage(&mut ctx, &format!("update accounting_periods set starts_on = '{UNREADABLE}' where key = '2026-01'")).await;
+        damage(&mut ctx, "update accounting_period_balances set net_amount = net_amount + 1
+            where period_id = (select id from accounting_periods where key = '2026-02')").await;
+        damage(&mut ctx, "update accounting_periods set status = 'bogus' where key = '2026-03'").await;
+        let found = findings(&mut ctx).await;
+        for expected in [
+            "integrity entries_within_their_period: period 2026-01 bounds disagree with the calendar",
+            "integrity entries_within_their_period: period 2026-03 has the unknown status 'bogus'",
+            "integrity closed_periods_unchanged: stored totals of period 2026-02 disagree with its lines",
+        ] {
+            assert!(found.iter().any(|f| f == expected), "{expected}\n{found:#?}");
+        }
+        assert!(!found.iter().any(|f| f.contains("check failed")), "{found:#?}");
+    }
+
+    /// Balances are read from the totals of closed periods, so January's entries disappear from them.
+    async fn an_entry_whose_period_is_gone_is_found(mut ctx: Ctx) {
+        ctx.post(&sale("S1", 100, "2026-01-10")).await.unwrap();
+        ctx.post(&sale("S2", 10, "2026-02-10")).await.unwrap();
+        ctx.hard_close("2026-01").await.unwrap();
+        damage(&mut ctx, "delete from accounting_periods where key = '2026-01'").await;
+        assert_eq!(
+            vec!["integrity entries_within_their_period: entry belongs to a period that is gone"],
+            findings(&mut ctx).await
+        );
+    }
+
+    async fn a_ledger_that_is_gone_is_found(mut ctx: Ctx) {
+        let other = ctx.other_ledger("Other", "UTC").await;
+        ctx.post(&sale("S1", 100, "2026-01-10")).await.unwrap();
+        let gone = ctx.ledger.id.clone();
+        damage(&mut ctx, &format!("delete from accounting_ledgers where id = '{gone}'")).await;
+        let report = ctx.accounting.verify(&mut ctx.db, None).await.unwrap();
+        assert_eq!(1, report.breaches.len(), "{report:?}");
+        assert_eq!(("ledger_exists", ctx.ledger.id.as_str()), (report.breaches[0].invariant.as_str(), report.breaches[0].ledger_id.as_str()));
+        assert_eq!(1, report.exit_code());
+        assert!(ctx.accounting.verify(&mut ctx.db, Some(&[&other.id])).await.unwrap().ok());
+    }
+
+    async fn a_transfer_moved_to_a_ledger_that_does_not_exist_is_found(mut ctx: Ctx) {
+        ctx.post(&sale("S1", 100, "2026-01-10")).await.unwrap();
+        damage(&mut ctx, "update accounting_transfers set ledger_id = '01hzzzzzzzzzzzzzzzzzzzzzzz'").await;
+        assert_eq!(vec!["integrity entries_well_formed: entry has 0 of its 1 transfers"], findings(&mut ctx).await);
+    }
+
+    async fn an_unused_account_of_an_unknown_type_leaves_the_reports(mut ctx: Ctx) {
+        ctx.post(&sale("S1", 100, "2026-01-10")).await.unwrap();
+        damage(&mut ctx, "update accounting_accounts set type = 'bogus' where code = '5000'").await;
+        let (from, to) = (day("2026-01-01"), day("2026-12-31"));
+        let trial = ctx.accounting.trial_balance(&mut ctx.db, &ctx.ledger, None).await.unwrap();
+        assert_eq!(["1100", "4000"], trial.rows.iter().map(|r| r.code.as_str()).collect::<Vec<_>>()[..]);
+        let income = ctx.accounting.income_statement(&mut ctx.db, &ctx.ledger, from, to).await.unwrap();
+        assert_eq!(100, income.net_income().unwrap());
+        damage(&mut ctx, "update accounting_accounts set type = 'bogus' where code = '1100'").await;
+        assert_refused!(ctx.accounting.trial_balance(&mut ctx.db, &ctx.ledger, None).await, Database, "bogus");
+    }
+
+    /// Not damage: what an application reads that the PHP package gives through its models.
+    async fn the_journal_is_read_in_pages(mut ctx: Ctx) {
+        for (id, date) in [("S1", "2026-02-10"), ("S2", "2026-01-10"), ("S3", "2026-02-10"), ("S4", "2026-03-01")] {
+            ctx.post(&sale(id, 100, date)).await.unwrap();
+        }
+        let other = ctx.other_ledger("Other", "UTC").await;
+        ctx.accounting.post(&mut ctx.db, &other, &sale("X", 1, "2026-01-10")).await.unwrap();
+        let (from, to) = (day("2026-01-10"), day("2026-02-28"));
+        let (mut read, mut last) = (Vec::new(), None);
+        loop {
+            let page = ctx.accounting.journal(&mut ctx.db, &ctx.ledger, from, to, last.as_ref(), 2).await.unwrap();
+            assert!(page.len() <= 2);
+            read.extend(page.iter().map(|entry| entry.source.id.clone()));
+            last = match page.into_iter().last() {
+                Some(entry) => Some(entry),
+                None => break,
+            };
+        }
+        assert_eq!(["S2", "S1", "S3"], read[..]);
+        assert_refused!(ctx.accounting.journal(&mut ctx.db, &ctx.ledger, to, from, None, 2).await, InvalidArgument);
+        let calendar = ctx.accounting.calendar(&ctx.ledger).unwrap();
+        assert_eq!("2026-02", calendar.key(from.tomorrow().unwrap().saturating_add(jiff::Span::new().days(30))).unwrap());
+        ctx.change_account("4000", AccountChange::new().name("Revenue")).await.unwrap();
+        assert_eq!(5, ctx.account("4000").await.natural(-5).unwrap());
+    }
+}

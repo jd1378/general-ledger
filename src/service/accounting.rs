@@ -139,8 +139,8 @@ impl Accounting {
         self.calendar(ledger)?.key(crate::domain::dates::storable(date)?)
     }
 
-    /// The ledger's period calendar.
-    pub(crate) fn calendar(&self, ledger: &Ledger) -> Result<Box<dyn PeriodCalendar>> {
+    /// The ledger's period calendar: which period and fiscal year a day is in, and where a period starts and ends.
+    pub fn calendar(&self, ledger: &Ledger) -> Result<Box<dyn PeriodCalendar>> {
         self.build_calendar(&ledger.calendar, ledger.fiscal_year_start_month)
     }
 

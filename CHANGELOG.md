@@ -18,7 +18,7 @@ First version.
 - Several currencies with integer amounts, an exchange account that is filled in for you, and revaluation.
 - Accounts that never go negative, and holds that end exactly once.
 - Soft close, reopening, final hard close with stored totals, and a year-end close that can be run again. Gregorian and Persian months, and calendars of your own.
-- Balances, trial balance, income statement, and account statements that are read as a stream.
+- Balances, trial balance, income statement, a journal in pages, and account statements that are read as a stream.
 - `verify()` for the books, with checks of your own.
 - Gapless numbers for entries and for your documents.
 - PostgreSQL 14 or newer with triggers that guard the tables, and SQLite with foreign keys.

@@ -239,6 +239,20 @@ impl Accounting {
         entries::find(&mut conn.into(), &ledger.id, id).await
     }
 
+    /// The journal: the ledger's entries dated from `from` to `to` (both included), by date, then in the order they were
+    /// made, at most `limit`. For the next page give the last entry of this one as `after`.
+    pub async fn journal(
+        &self,
+        conn: impl Into<Conn<'_>>,
+        ledger: &Ledger,
+        from: Date,
+        to: Date,
+        after: Option<&Entry>,
+        limit: u32,
+    ) -> Result<Vec<Entry>> {
+        entries::journal(&mut conn.into(), &ledger.id, dates::range(from, to)?, after, limit).await
+    }
+
     /// The entry posted for this document and purpose, or `None`.
     pub async fn find_entry(
         &self,

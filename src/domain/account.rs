@@ -64,7 +64,7 @@ impl AccountType {
 
     /// A signed ledger sum (debit positive) as the balance a reader expects: positive when the account holds what it
     /// normally holds (for a contra account, the opposite of its type).
-    pub(crate) fn natural_balance(self, signed_sum: i64, contra: bool) -> Result<i64> {
+    pub fn natural_balance(self, signed_sum: i64, contra: bool) -> Result<i64> {
         if self.increases_on_debit(contra) { Ok(signed_sum) } else { ints::neg(signed_sum) }
     }
 }
@@ -160,7 +160,7 @@ impl Account {
     }
 
     /// A debit-positive signed sum as this account's natural balance.
-    pub(crate) fn natural(&self, signed_sum: i64) -> Result<i64> {
+    pub fn natural(&self, signed_sum: i64) -> Result<i64> {
         self.account_type.natural_balance(signed_sum, self.rules.contra)
     }
 

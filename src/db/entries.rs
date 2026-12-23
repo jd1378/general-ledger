@@ -46,6 +46,27 @@ pub(crate) async fn find(conn: &mut Conn<'_>, ledger_id: &str, id: &str) -> Resu
     one(conn, "id = $1 and ledger_id = $2", &[Val::Id(id), Val::Id(ledger_id)]).await
 }
 
+/// The entries dated from `from` to `to`, by date and id, at most `limit`; after the entry `after`.
+pub(crate) async fn journal(
+    conn: &mut Conn<'_>,
+    ledger_id: &str,
+    (from, to): (Date, Date),
+    after: Option<&Entry>,
+    limit: u32,
+) -> Result<Vec<Entry>> {
+    let mut args = vec![Val::Id(ledger_id), Val::Date(from), Val::Date(to), Val::Int(limit.into())];
+    let mut rest = "";
+    if let Some(after) = after {
+        args.extend([Val::Date(after.entry_date), Val::Id(&after.id)]);
+        rest = " and (entry_date, id) > ($5, $6)";
+    }
+    let sql = format!(
+        "select {COLUMNS} from accounting_entries where ledger_id = $1 and entry_date >= $2 and entry_date <= $3{rest} \
+         order by entry_date, id limit $4"
+    );
+    conn.fetch_all_planned(sql, &args).await?.iter().map(read).collect()
+}
+
 /// The entry under an idempotency key.
 pub(crate) async fn find_by_key(
     conn: &mut Conn<'_>,

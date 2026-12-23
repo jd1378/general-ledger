@@ -13,7 +13,7 @@ use crate::db::{Conn, currencies, ledgers};
 use crate::domain::account::Account;
 use crate::domain::ledger::{Ledger, assert_currency_code};
 use crate::domain::reference::Reference;
-use crate::domain::report::{Balance, IncomeStatement, StatementLine, TrialBalance, TrialBalanceRow};
+use crate::domain::report::{Balance, IncomeStatement, StatementLine, TrialBalance};
 use crate::domain::resolve::unknown_currency;
 use crate::domain::{dates, ints};
 use crate::error::{Error, Result};
@@ -112,8 +112,7 @@ impl Accounting {
             currency: None,
         };
         let sums = balances::sums(&mut conn, &scope, Per::Account).await?;
-        let accounts = reports::accounts(&mut conn, &ledger.id).await?;
-        Ok(TrialBalance { rows: rows(accounts, |id| sums.get(id).map(|sum| sum.base)) })
+        Ok(TrialBalance { rows: reports::rows(&mut conn, &ledger.id, |id| sums.get(id).map(|sum| sum.base)).await? })
     }
 
     /// Revenue and expense accounts from `from` to `to` (both included), by code, in the base currency, without the
@@ -126,10 +125,9 @@ impl Accounting {
         to: Date,
     ) -> Result<IncomeStatement> {
         let mut conn = conn.into();
-        let (from, to) = range(from, to)?;
+        let (from, to) = dates::range(from, to)?;
         let sums = reports::income(&mut conn, &ledger.id, from, to).await?;
-        let accounts = reports::accounts(&mut conn, &ledger.id).await?;
-        Ok(IncomeStatement { rows: rows(accounts, |id| sums.get(id).copied()) })
+        Ok(IncomeStatement { rows: reports::rows(&mut conn, &ledger.id, |id| sums.get(id).copied()).await? })
     }
 
     /// An account's movements from `from` to `to` (both included) with a running balance, oldest first. It refuses what
@@ -150,7 +148,7 @@ impl Accounting {
             // A typo is refused, not read as an empty statement.
             assert_defined(&mut conn.into(), code).await?;
         }
-        let (from, to) = range(from, to)?;
+        let (from, to) = dates::range(from, to)?;
         assert_postable(account)?;
         if let Some(party) = &options.party {
             party.assert_storable("A party")?;
@@ -382,24 +380,4 @@ fn assert_postable(account: &Account) -> Result<()> {
         "Account {} is a group account and holds no rows; reports do not roll up into it: sum its postable descendants.",
         account.code
     )))
-}
-
-/// A swapped range is refused, not read as an empty report.
-fn range(from: Date, to: Date) -> Result<(Date, Date)> {
-    let (from, to) = (dates::storable(from)?, dates::storable(to)?);
-    if from > to {
-        return Err(Error::InvalidArgument(format!("Date range starts after it ends ({from} > {to}).")));
-    }
-    Ok((from, to))
-}
-
-/// The accounts, as they come, that have a sum other than zero.
-fn rows(accounts: Vec<TrialBalanceRow>, net: impl Fn(&str) -> Option<i64>) -> Vec<TrialBalanceRow> {
-    accounts
-        .into_iter()
-        .filter_map(|account| {
-            let net = net(&account.account_id).filter(|net| *net != 0)?;
-            Some(TrialBalanceRow { net, ..account })
-        })
-        .collect()
 }

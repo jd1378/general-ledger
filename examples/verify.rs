@@ -10,9 +10,10 @@
 //! run, or nothing was checked; 4 only states someone must act on (an overdraft left by a reversal). The worst finding
 //! decides.
 
+use std::io::Write as _;
 use std::process::ExitCode;
 
-use general_ledger::{Accounting, Config, InvariantReport, Severity};
+use general_ledger::{Accounting, Breach, Config, InvariantReport, Severity};
 use sqlx::{Connection as _, PgConnection, SqliteConnection};
 
 #[tokio::main]
@@ -30,7 +31,8 @@ async fn main() -> ExitCode {
 pub async fn run(url: &str, ledger_ids: &[String]) -> u8 {
     match check(url, ledger_ids).await {
         Ok(report) => {
-            print(&report);
+            // A reader that stops early (`| head`) must not change the exit code.
+            print(&report).ok();
             report.exit_code()
         }
         // Not 1: that is "integrity breach", not "could not run".
@@ -53,13 +55,14 @@ async fn check(url: &str, ledger_ids: &[String]) -> general_ledger::Result<Invar
     }
 }
 
-fn print(report: &InvariantReport) {
+fn print(report: &InvariantReport) -> std::io::Result<()> {
+    let mut out = std::io::stdout().lock();
     for breach in &report.breaches {
-        println!("{}\t{}\t{}\t{}", breach.ledger_id, breach.severity.as_str(), breach.invariant, breach.message);
+        let Breach { ledger_id, severity, invariant, message, .. } = breach;
+        writeln!(out, "{ledger_id}\t{}\t{invariant}\t{message}", severity.as_str())?;
     }
     if report.ok() {
-        println!("All accounting invariants hold.");
-        return;
+        return writeln!(out, "All accounting invariants hold.");
     }
     let count = |severity| report.breaches.iter().filter(|b| b.severity == severity).count();
     let counts: Vec<String> = [Severity::Integrity, Severity::Unchecked, Severity::Attention]
@@ -67,5 +70,5 @@ fn print(report: &InvariantReport) {
         .filter(|severity| count(*severity) > 0)
         .map(|severity| format!("{} {}", count(severity), severity.as_str()))
         .collect();
-    eprintln!("{}.", counts.join(", "));
+    writeln!(std::io::stderr(), "{}.", counts.join(", "))
 }

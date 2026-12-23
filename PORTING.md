@@ -9,7 +9,8 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 - **A sum past 64 bits is an error on both databases** (`Error::Overflow`). On SQLite, PHP's `fetchAll()` raises nothing when the sum of a later row overflows: it returns the rows before it. The PHP package then answers with part of a report (a trial balance of one account with `balanced: false`, seen with PHP 8.4.28 and SQLite 3.46.1), and a check of `verify()` that stopped this way counts as passed. PHP's revaluation and year-end close post from the same partial rows; this crate refuses them. When the first row overflows, and on PostgreSQL, PHP throws too. Test: `a_sum_past_64_bits_is_an_error_not_a_partial_report`.
 - `verify()` takes ledger ids. An id that does not exist is a finding (`unchecked`, exit code 3), where the PHP command refuses by itself. The built-in checks always run and cannot be registered a second time.
 - An account whose stored `parties` is not a rule the package knows is refused by `account()`, `accounts()` and everything that needs its rules. PHP reads such an account and only fails when it looks at the rule. Only a raw write can store one, and only on SQLite: PostgreSQL has a constraint for it. The trial balance and the income statement still show the account, and `verify()` reports it.
-- In the same way, an account of an unknown type and a period of an unknown status are refused by every call that reads them, also the trial balance and a posting into that period. PHP shows the one in its reports and posts into the other. These too take a raw write on SQLite.
+- In the same way, an account of an unknown type and a period of an unknown status are refused by every call that reads them, also the trial balance once the account has a balance, and a posting into that period. PHP shows the one in its reports and posts into the other. The same goes for a stored date or time that is none, or is past the year 9999: a call that reads the row fails, also when it does not need that column. These too take a raw write.
+- `verify()` finds what the PHP package passes over: entries whose period is gone, transfers moved to another ledger, and accounts whose ledger is gone. A ledger whose row cannot be read is reported as unchecked, and the others are still checked. Tests: `tests/damage.rs`.
 - A party, an actor or an owner with an empty type is refused, as one with an empty id is. PHP takes a model with an empty morph type there, which no real model has. Test: `a_party_or_actor_without_a_type_is_refused`.
 - As of 9999-12-31 on SQLite, balances use the certificates of closed periods, as they do on PostgreSQL. PHP compares that date with "10000-01-01" as text there and reads every row instead. The answers are the same unless the books were changed by hand.
 - A date before the Persian calendar is refused with "The Persian calendar starts on 0622-03-21", the first day both packages take. The PHP package's text says 0622-03-22. This changes the text that `a_date_before_the_persian_calendar_is_named_as_the_reason` looks for.
@@ -24,6 +25,12 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 - `created_at` and `updated_at` of ledgers and accounts are written and read in UTC. PHP writes them in the timezone of the application (`app.timezone`): in books it wrote with another one, they are off by the difference. No other time is.
 - `update_ledger()` refuses an exchange account code that is too long or has a NUL byte, and a base currency that is not defined, by name. In PHP the database refuses them. Test: `a_ledger_is_not_pointed_at_what_cannot_be`.
 - Persian dates follow the calendar of ICU 76, like PHP built with it. ICU 77 and later place some leap years differently from about the year 1502 on.
+
+## Without a counterpart
+
+- Relations and queries of the PHP models. There are calls for the common ones (`journal()`, `transfers()`, `periods()`, `accounts()`, `currencies()`); the rest is SQL on the tables, which are part of what a version promises. That includes the stored totals of a closed period (`accounting_period_balances`).
+- The callback of `revalue()` gets no connection: read the rates before the call.
+- The artisan command `accounting:verify`: `examples/verify.rs` prints the same and has the same exit codes, but writes no log.
 
 ## tests/Unit/AllocationTest.php
 

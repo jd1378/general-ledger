@@ -11,28 +11,35 @@ use crate::domain::entry::FISCAL_YEAR_SOURCE;
 use crate::domain::report::TrialBalanceRow;
 use crate::error::Result;
 
-/// Every account of the ledger as a row of a report, by code. Only what a report shows is read, so an account with a rule
-/// nobody knows, which the invariants report, does not take the reports away.
-pub(crate) async fn accounts(conn: &mut Conn<'_>, ledger_id: &str) -> Result<Vec<TrialBalanceRow>> {
+/// The accounts of the ledger with a net other than zero as rows of a report, by code. Only what a report shows is read,
+/// so an account with a rule nobody knows, or an unused one of an unknown type, which the invariants report, does not take
+/// the reports away.
+pub(crate) async fn rows(
+    conn: &mut Conn<'_>,
+    ledger_id: &str,
+    net: impl Fn(&str) -> Option<i64>,
+) -> Result<Vec<TrialBalanceRow>> {
     let sql =
         "select id, code, name, type, contra, parent_id from accounting_accounts where ledger_id = $1 order by code";
-    conn.fetch_all(sql, &[Val::Id(ledger_id)])
-        .await?
-        .iter()
-        .map(|row| {
-            let account_type = row.text("type")?;
-            Ok(TrialBalanceRow {
-                account_id: row.text("id")?,
-                code: row.text("code")?,
-                name: row.text("name")?,
-                account_type: AccountType::from_stored(&account_type)
-                    .ok_or_else(|| unreadable("account type", &account_type))?,
-                net: 0,
-                contra: row.bool("contra")?,
-                parent_id: row.opt_text("parent_id")?,
-            })
-        })
-        .collect()
+    let mut rows = Vec::new();
+    for row in conn.fetch_all(sql, &[Val::Id(ledger_id)]).await? {
+        let account_id = row.text("id")?;
+        let Some(net) = net(&account_id).filter(|net| *net != 0) else {
+            continue;
+        };
+        let account_type = row.text("type")?;
+        rows.push(TrialBalanceRow {
+            account_id,
+            code: row.text("code")?,
+            name: row.text("name")?,
+            account_type: AccountType::from_stored(&account_type)
+                .ok_or_else(|| unreadable("account type", &account_type))?,
+            net,
+            contra: row.bool("contra")?,
+            parent_id: row.opt_text("parent_id")?,
+        });
+    }
+    Ok(rows)
 }
 
 /// Signed base-currency sums per revenue and expense account over `[from, to]`, without the year-end closing entries.

@@ -29,7 +29,7 @@ What the next sections call a limit is known: a normal issue is fine.
 `verify()` finds rows that break a rule, and hard-closed periods whose totals or number of entries changed. It does not find:
 
 - a change that keeps every rule, in a period that is not hard-closed: the same new amount on both sides, for example;
-- a change in a hard-closed period that keeps its totals: texts, documents, actors, dates within the period;
+- a change in a hard-closed period that keeps its totals: texts, documents, actors, dates within the period. An ordinary entry whose document type is rewritten to that of a year-end close disappears from income statements this way;
 - an entry deleted with all its transfers from a period that is not hard-closed, unless entries are numbered;
 - a period whose totals and checksum were both rewritten to match. The checksum is a plain hash, not a signature.
 
