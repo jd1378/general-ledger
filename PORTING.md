@@ -1,0 +1,566 @@
+# Porting
+
+Every test function of the PHP package, and the Rust test that asserts the same. The Rust test has the name in the first column (the PHP name without `test_`). "open" means not ported yet: nothing in this file may say more than what runs.
+
+Tests run on SQLite and on PostgreSQL unless a note says otherwise.
+
+## Deliberate differences
+
+- **A sum past 64 bits is an error on both databases** (`Error::Overflow`). On SQLite, PHP's `fetchAll()` raises nothing when the sum of a later row overflows: it returns the rows before it. The PHP package then answers with part of a report (a trial balance of one account with `balanced: false`, seen with PHP 8.4.28 and SQLite 3.46.1), and a check of `verify()` that stopped this way counts as passed. When the first row overflows, and on PostgreSQL, PHP throws too. Test: `a_sum_past_64_bits_is_an_error_not_a_partial_report`.
+- `verify()` takes ledger ids. An id that does not exist is a finding (`unchecked`, exit code 3), where the PHP command refuses by itself. The built-in checks always run and cannot be registered a second time.
+- As of 9999-12-31 on SQLite, balances use the certificates of closed periods, as they do on PostgreSQL. PHP compares that date with "10000-01-01" as text there and reads every row instead. The answers are the same unless the books were changed by hand.
+- Persian dates follow the calendar of ICU 76, like PHP built with it. ICU 77 and later place some leap years differently from about the year 1502 on.
+
+## tests/Unit/AllocationTest.php
+
+| test | in | note |
+| --- | --- | --- |
+| parts_always_add_up_to_the_total | `tests/allocation.rs` |  |
+| large_totals_do_not_overflow | `tests/allocation.rs` |  |
+| each_part_is_within_one_of_its_exact_share_and_ties_go_to_earlier_keys | `tests/allocation.rs` |  |
+| weights_must_be_usable | `tests/allocation.rs` | float and numeric-string weights cannot be written: a weight is an `i64` |
+
+## tests/Unit/CalendarTest.php
+
+| test | in | note |
+| --- | --- | --- |
+| monthly_keys_and_bounds | `tests/calendar.rs` |  |
+| fiscal_year_starting_in_july | `tests/calendar.rs` |  |
+| jalali_new_year | `tests/calendar.rs` |  |
+| jalali_matches_the_reference_calendar | `tests/calendar.rs` |  |
+| jalali_fiscal_year_starting_in_mehr | `tests/calendar.rs` |  |
+| account_type_directions | `src/domain/account.rs` |  |
+| periods_tile_time | `tests/calendar.rs` |  |
+| fiscal_year_bounds_contain_their_periods | `tests/calendar.rs` |  |
+| a_fiscal_year_name_round_trips_below_year_1000 | `tests/calendar.rs` |  |
+| malformed_keys_and_years_are_refused | `tests/calendar.rs` |  |
+
+## tests/Unit/PairerTest.php
+
+| test | in | note |
+| --- | --- | --- |
+| a_one_to_many_entry_pairs_the_obvious_way | `src/domain/pairer.rs` |  |
+| the_order_lines_are_written_in_does_not_matter | `src/domain/pairer.rs` |  |
+| transfers_always_reproduce_the_lines | `src/domain/pairer.rs` |  |
+| lines_it_cannot_store_are_refused | `src/domain/pairer.rs` |  |
+| one_account_pairs_between_two_parties | `src/domain/pairer.rs` |  |
+| lines_differing_only_in_kind_pair_the_same_whatever_their_order | `src/domain/pairer.rs` |  |
+| a_null_and_an_empty_memo_pair_the_same_whatever_their_order | `src/domain/pairer.rs` |  |
+
+## tests/Unit/SupportTest.php
+
+| test | in | note |
+| --- | --- | --- |
+| a_certificate_checksum_cannot_collide_through_party_ids | open |  |
+| integer_helpers_refuse_instead_of_overflowing | `src/domain/ints.rs` | `null` (a sum of no rows) is read by `Row::sum`, which gives 0 |
+| isolation_levels_are_normalized_across_drivers | not ported | Laravel and MySQL only: it turns the level names of several PDO drivers into one form |
+
+## tests/Feature/BoundariesTest.php
+
+| test | in | note |
+| --- | --- | --- |
+| overdraft_by_exactly_one_unit_is_refused | open |  |
+| a_later_decrease_in_another_currency_does_not_block_a_withdrawal | open |  |
+| entries_on_the_first_day_after_a_hard_close_count_in_balances | open |  |
+| a_statement_includes_its_last_day | open |  |
+| a_close_waits_for_the_period_to_end | open |  |
+| a_soft_close_waits_for_the_period_to_end | open |  |
+| the_day_after_a_soft_close_takes_ordinary_entries | open |  |
+| an_adjusting_entry_never_enters_a_hard_closed_period | open |  |
+| reopening_a_period_leaves_earlier_soft_closes_alone | open |  |
+| a_raw_close_with_a_forged_certificate_is_refused | open |  |
+| raw_entries_outside_their_period_are_refused | open |  |
+| retrying_a_key_with_the_opposite_direction_is_a_conflict | open |  |
+| retrying_a_key_for_another_party_is_a_conflict | open |  |
+| retrying_a_key_with_another_base_amount_is_a_conflict | open |  |
+| the_checker_finds_each_planted_breach | open |  |
+| the_checker_finds_a_balance_one_unit_below_zero | open |  |
+| the_checker_finds_a_tampered_closed_period | open |  |
+| the_checker_finds_a_contra_balance_below_zero | open |  |
+| an_account_does_not_go_both_up_and_down_in_one_entry | open |  |
+| the_first_day_after_a_hard_close_takes_entries_and_the_last_day_before_does_not | open |  |
+| a_period_closes_on_the_day_after_it_ends | open |  |
+| periods_soft_close_in_order_and_record_their_reopening | open |  |
+| a_missing_period_behind_a_hard_close_does_not_reopen | open |  |
+| a_year_with_only_expenses_is_closed_before_its_last_period | open |  |
+| an_unchanged_rerun_after_ten_runs_returns_the_tenth | open |  |
+| the_checker_finds_each_breach_at_its_edge | open |  |
+
+## tests/Feature/CurrencyTest.php
+
+| test | in | note |
+| --- | --- | --- |
+| a_definition_is_idempotent_and_never_changes | open |  |
+| an_unused_currency_can_be_deleted_and_a_used_one_cannot | open |  |
+| codes_and_decimals_are_checked | open |  |
+| a_definition_that_rolls_back_is_forgotten | open |  |
+| a_currency_name_longer_than_its_column_is_refused | open |  |
+| a_draft_refuses_a_currency_code_that_is_not_upper_case | open |  |
+
+## tests/Feature/FiscalYearTest.php
+
+| test | in | note |
+| --- | --- | --- |
+| a_july_year_closes_on_june_30_and_its_last_period_after_that | open |  |
+
+## tests/Feature/IdempotencyTest.php
+
+| test | in | note |
+| --- | --- | --- |
+| a_retry_returns_the_entry_already_written | open |  |
+| reworded_text_reordered_lines_or_another_day_is_still_a_retry | open |  |
+| same_key_with_different_lines_is_refused | open |  |
+| an_explicit_base_amount_equal_to_the_amount_is_the_same_line | open |  |
+| one_document_can_have_several_purposes | open |  |
+| an_unsaved_source_is_refused | open |  |
+| a_fresh_post_says_it_was_just_written | open |  |
+| a_retry_as_an_adjusting_entry_is_a_conflict | open |  |
+| package_source_types_are_reserved | open |  |
+| keys_are_checked_against_their_columns | open |  |
+| a_field_cannot_imitate_another_line_in_the_fingerprint | open |  |
+| an_actor_must_be_saved | open |  |
+| a_retry_by_another_actor_is_a_retry_and_keeps_the_first_actor | open |  |
+| text_that_is_not_utf8_is_refused_before_fingerprinting | open |  |
+| ledger_chart_and_currency_text_that_is_not_utf8_is_refused | open |  |
+| a_system_entry_replayed_with_another_kind_is_a_conflict | open |  |
+| application_code_cannot_post_a_system_entry | open |  |
+| an_account_model_of_another_ledger_is_refused | open |  |
+
+## tests/Feature/ImmutabilityTest.php
+
+| test | in | note |
+| --- | --- | --- |
+| entries_and_transfers_cannot_change | open |  |
+| journal_rows_are_never_created_through_eloquent | open |  |
+| a_currency_created_through_eloquent_is_checked_like_a_defined_one | open |  |
+| an_account_type_never_changes | open |  |
+| posting_rules_of_a_used_account_are_fixed | open |  |
+| identity_and_rule_changes_lock_their_row_until_they_commit | open |  |
+| an_account_can_be_renamed | open |  |
+| a_rollback_outside_tests_does_not_erase_the_books | open |  |
+
+## tests/Feature/InputTest.php
+
+| test | in | note |
+| --- | --- | --- |
+| a_nul_byte_is_refused_wherever_text_is_stored_or_looked_up | open |  |
+| an_amount_that_is_not_an_int_is_refused_not_cast | open |  |
+| a_party_loaded_without_its_key_is_refused | open |  |
+| malformed_keys_and_chart_rows_are_named_not_raw_errors | open |  |
+| every_index_name_fits_mysql | open |  |
+
+## tests/Feature/InvariantsTest.php
+
+| test | in | note |
+| --- | --- | --- |
+| a_healthy_ledger_passes_every_check | open |  |
+| a_raw_write_that_bypasses_the_app_is_caught | open |  |
+| one_account_between_two_party_types_is_not_malformed | open |  |
+| raw_rows_a_constraint_would_refuse_are_reported_on_sqlite | open |  |
+| a_reversal_that_is_not_an_exact_mirror_is_reported | open |  |
+| a_period_key_the_calendar_rejects_is_a_breach_not_a_crash | open |  |
+| a_check_that_cannot_load_does_not_hide_the_others | open |  |
+| the_worst_finding_decides_the_exit_code | open |  |
+| verifying_an_unknown_ledger_fails | open |  |
+| a_non_ascii_entry_series_is_gapless | open |  |
+| a_mirrored_reversal_of_another_ledgers_entry_is_reported | open |  |
+| entry_numbers_are_checked_as_the_range_1_to_n | open |  |
+| a_non_digit_number_suffix_cannot_hide_a_gap | open |  |
+| an_entry_without_a_number_in_a_numbered_year_is_a_breach | open |  |
+| row_rules_sqlite_has_no_check_for_are_reported | open |  |
+| rows_stay_in_their_ledger_on_every_driver | open |  |
+| a_stored_fiscal_year_the_calendar_disagrees_with_is_a_breach | open |  |
+| numbers_in_a_non_canonical_form_cannot_hide_a_gap | open |  |
+| a_capped_breach_list_says_it_was_capped | open |  |
+| verify_fails_when_there_was_nothing_to_check | open |  |
+| the_built_in_checks_run_whatever_the_config_lists | open |  |
+| a_hard_closed_period_set_back_to_open_is_reported | open |  |
+| an_entry_before_the_books_start_and_a_reversed_year_end_close_are_reported | open |  |
+| a_balance_close_to_the_64_bit_limit_is_reported_before_it_is_unreadable | open |  |
+
+## tests/Feature/JalaliFiscalYearTest.php
+
+| test | in | note |
+| --- | --- | --- |
+| a_mehr_year_closes_on_the_last_day_of_shahrivar | open |  |
+
+## tests/Feature/MultiCurrencyTest.php
+
+| test | in | note |
+| --- | --- | --- |
+| a_single_currency_entry_needs_no_exchange_rows | open |  |
+| an_exchange_goes_through_the_exchange_account | open |  |
+| revaluation_and_a_later_sale_book_the_exchange_result | open |  |
+| revaluation_works_per_party | open |  |
+| conversion_rounding_of_one_per_line_lands_on_the_exchange_account | open |  |
+| typos_are_refused_not_booked_as_exchange_results | open |  |
+| a_realized_difference_at_settlement_is_explicit | open |  |
+| account_and_currency_rules | open |  |
+| a_revaluable_exchange_account_is_refused | open |  |
+| a_reversed_revaluation_can_be_redone_at_another_rate | open |  |
+| the_year_end_close_moves_value_and_leaves_foreign_units | open |  |
+| the_exchange_account_code_matches_byte_for_byte | open |  |
+| mixed_currencies_need_an_exchange_account | open |  |
+| a_reversal_of_an_exchange_mirrors_both_amounts | open |  |
+| closed_periods_roll_forward_foreign_and_party_balances | open |  |
+| a_revaluation_cannot_be_backdated_before_a_later_one | open |  |
+| sums_past_64_bits_are_refused_not_crashed | open |  |
+| revaluation_uses_a_usable_exchange_account | open |  |
+| revaluation_dates_are_capped_like_postings | open |  |
+| a_reversed_revaluation_no_longer_blocks_earlier_dates | open |  |
+| base_reads_do_not_add_up_units_of_different_currencies | open |  |
+| revaluation_totals_past_64_bits_are_refused | open |  |
+| an_exchange_result_the_lines_do_not_carry_is_refused | open |  |
+| a_result_in_a_currency_that_does_not_move_says_so | open |  |
+| a_redo_after_reversing_a_revaluation_in_a_soft_closed_month | open |  |
+| an_earlier_revaluation_is_not_reversed_under_a_later_one | open |  |
+| the_line_cap_applies_to_each_line_not_each_transfer | open |  |
+| retrying_a_revaluation_reversal_under_a_later_run_returns_the_reversal | open |  |
+| a_declared_exchange_result_must_equal_the_gap_its_lines_carry | open |  |
+| the_exchange_account_is_a_revenue_or_expense_account | open |  |
+| an_exchange_result_in_the_base_currency_is_refused | open |  |
+| a_direct_row_on_the_exchange_account_is_reported | open |  |
+| a_revaluation_is_not_dated_before_a_later_reversal_of_an_earlier_one | open |  |
+| a_declared_result_in_an_exchanged_currency_is_carried_exactly | open |  |
+| a_holding_sold_at_its_current_value_instead_of_its_carrying_value_is_reported | open |  |
+| a_later_revaluation_reversed_on_a_later_date_still_blocks_an_earlier_run | open |  |
+| an_earlier_revaluation_is_not_reversed_into_the_days_a_reversed_later_one_stood | open |  |
+| a_revaluation_is_not_dated_after_today | open |  |
+| a_revaluation_target_keeps_the_sign_of_its_units | open |  |
+| the_rounding_tolerance_stops_at_one_per_converting_line | open |  |
+| an_exchange_result_takes_a_positive_amount_and_says_which_call_to_use | open |  |
+| balances_lists_every_currency_an_account_holds | open |  |
+| balances_reads_every_currency_of_one_party_as_of_a_date | open |  |
+| a_statement_reads_a_fixed_currency_account_in_its_own_units | open |  |
+
+## tests/Feature/PeriodCloseTest.php
+
+| test | in | note |
+| --- | --- | --- |
+| a_hard_close_certifies_the_period | open |  |
+| closing_twice_is_a_no_op | open |  |
+| nothing_posts_into_or_behind_a_closed_period | open |  |
+| close_readiness | open |  |
+| balances_roll_forward_from_closed_periods_exactly | open |  |
+| roll_forward_is_skipped_over_an_out_of_order_close | open |  |
+| a_statement_shows_one_line_per_entry_with_the_other_side | open |  |
+| a_closed_period_model_is_final | open |  |
+| a_period_model_loaded_before_a_close_cannot_undo_it | open |  |
+| a_period_keeps_its_identity_and_bounds | open |  |
+| no_entry_is_dated_before_the_books_start | open |  |
+| a_month_nobody_posted_in_still_closes_in_order | open |  |
+| prepared_periods_skip_closed_history_and_refuse_a_reversed_range | open |  |
+| a_day_before_the_books_start_is_not_open | open |  |
+| only_an_open_period_can_be_deleted | open |  |
+| a_reopened_period_keeps_its_close_record_and_cannot_be_deleted | open |  |
+| a_long_statement_pages_by_key_and_can_be_read_twice | open |  |
+| balances_inside_a_closed_period_and_after_an_out_of_order_close | open |  |
+| periods_before_the_books_start_are_not_closed | open |  |
+| a_soft_close_of_a_hard_closed_period_is_refused | open |  |
+| a_statement_reads_its_opening_when_enumerated | open |  |
+| a_statement_from_the_first_possible_day | open |  |
+| a_statement_balance_past_64_bits_overflows_cleanly | open |  |
+| a_party_statement_rolls_forward_that_party_only | open |  |
+| reads_refuse_an_unsaved_party_and_an_unknown_currency | open |  |
+| a_reopen_before_the_books_start_is_refused_and_leaves_no_row | open |  |
+| rows_left_before_a_moved_start_do_not_block_closes | open |  |
+| a_swapped_date_range_is_refused_not_read_as_empty | open |  |
+| a_statement_credit_of_exactly_2_pow_63_overflows_cleanly | open |  |
+| a_close_committed_while_a_balance_is_read_is_not_lost | open |  |
+| a_reopen_behind_a_hard_close_leaves_no_row | open |  |
+| reopening_an_idle_month_reopens_the_later_soft_closes | open |  |
+| no_period_past_a_year_end_closes_before_that_year_is_closed | open |  |
+| a_detailed_statement_reads_counter_accounts_from_the_whole_entry | open |  |
+| recorded_times_are_utc_instants_whatever_the_app_timezone | open |  |
+| a_close_refused_for_an_earlier_month_writes_no_rows | open |  |
+| period_helpers_take_y_m_d_strings | open |  |
+
+## tests/Feature/PostgresGuardsTest.php
+
+| test | in | note |
+| --- | --- | --- |
+| entries_and_transfers_are_append_only | open |  |
+| every_row_is_balanced_by_construction | open |  |
+| an_entry_missing_a_transfer_fails_at_commit | open |  |
+| a_complete_raw_entry_is_accepted | open |  |
+| transfers_cannot_be_added_to_a_committed_entry | open |  |
+| rows_stay_in_their_ledger_and_on_their_entry_date | open |  |
+| account_rules_are_enforced_on_raw_transfers | open |  |
+| an_exact_type_overload_does_not_replace_a_guard_helper | open |  |
+| the_side_guard_finds_its_account_by_index | open |  |
+| a_reversal_of_a_reversal_is_impossible | open |  |
+| nothing_is_written_behind_a_close | open |  |
+| a_closed_period_never_reopens | open |  |
+| an_open_period_with_a_close_record_cannot_be_deleted | open |  |
+| a_closed_period_certificate_cannot_be_forged | open |  |
+| a_stale_snapshot_cannot_overdraw_a_wallet | open |  |
+| identities_are_frozen | open |  |
+| purge_erases_a_whole_ledger_and_nothing_else | open |  |
+| an_open_posting_holds_the_ledger_lock_until_it_commits | open |  |
+| a_running_close_blocks_a_raw_backdated_insert | open |  |
+| withdrawals_from_one_wallet_wait_for_each_other_but_not_for_other_wallets | open |  |
+| an_open_posting_blocks_the_real_close | open |  |
+| an_idempotent_close_does_not_wait_for_postings | open |  |
+| a_running_close_blocks_a_real_posting | open |  |
+| two_workers_posting_the_same_key_converge_on_one_entry | open |  |
+| a_reversal_racing_another_reversal_is_refused_cleanly | open |  |
+| first_postings_of_a_year_with_different_settings_wait_for_each_other | open |  |
+| postings_of_one_year_wait_for_each_other_only_when_numbered | open |  |
+| a_first_posting_that_commits_midway_still_numbers_the_next_one | open |  |
+| a_reversal_holds_the_ledger_before_it_chooses_its_date | open |  |
+| a_year_end_close_holds_its_retained_earnings_account | open |  |
+| a_serialization_failure_is_retried_by_the_documented_loop | open |  |
+| adding_a_child_account_does_not_scan_every_ledgers_accounts | open |  |
+| the_documented_application_role_can_run_the_books | open |  |
+| the_row_constraints_hold_without_the_package | open |  |
+| truncate_is_refused | open |  |
+| a_raw_close_needs_exactly_the_certificate_rows_of_its_period | open |  |
+| a_stray_certificate_row_does_not_block_the_close | open |  |
+| an_entry_cannot_reverse_another_ledgers_entry | open |  |
+| period_rows_tile_time | open |  |
+| a_purge_refuses_new_rows_in_its_ledger | open |  |
+| counters_currencies_and_certificates_stay_sane | open |  |
+| a_close_runs_under_read_committed_only | open |  |
+| a_posting_whose_period_closed_after_its_snapshot_fails_to_serialize | open |  |
+| a_raw_close_waits_for_an_open_posting | open |  |
+| a_posting_share_locks_the_accounts_it_reads_rules_from | open |  |
+| reparenting_share_locks_the_ancestors | open |  |
+| the_first_balance_lock_of_a_wallet_serializes_under_repeatable_read | open |  |
+| a_revaluation_writes_a_new_version_of_the_ledger_row | open |  |
+| a_counter_committed_after_the_snapshot_is_never_number_zero | open |  |
+| a_hold_outcome_locks_the_placement | open |  |
+| a_period_keeps_its_bounds_and_never_reopens_behind_a_close | open |  |
+| a_reversal_row_must_name_what_it_reverses_is_not_a_reversal | open |  |
+| a_purge_after_a_posting_in_one_transaction_commits | open |  |
+| counters_only_move_forward | open |  |
+| a_transfer_seq_outside_its_entry_is_refused | open |  |
+| racing_overlapping_periods_cannot_both_commit | open |  |
+| hold_outcomes_need_read_committed | open |  |
+| a_reversal_racing_one_with_another_date_is_refused | open |  |
+| a_revaluation_committed_while_a_reversal_waits_blocks_it | open |  |
+| a_posting_share_locks_the_exchange_account_it_checks | open |  |
+| the_purge_flag_erases_whole_ledgers_only | open |  |
+| clearing_the_purge_flag_before_commit_does_not_free_a_certificate_row | open |  |
+| close_and_reopen_records_are_written_by_their_transitions_only | open |  |
+| a_raw_transition_is_not_credited_to_the_previous_actor | open |  |
+| accounts_are_never_deleted_and_a_moved_subtree_counts_toward_the_depth_limit | open |  |
+| a_purge_waits_for_an_open_posting_and_erases_it_too | open |  |
+| certificate_writes_wait_for_a_close_in_flight | open |  |
+| a_raw_soft_close_waits_for_an_open_posting | open |  |
+| a_raw_reopen_waits_for_a_close_in_flight | open |  |
+| guard_functions_ignore_tables_that_shadow_theirs | open |  |
+| the_migrations_roll_back_and_apply_again | open |  |
+| a_repeatable_read_posting_behind_a_later_hard_close_fails_to_serialize | open |  |
+| a_repeatable_read_posting_behind_a_later_raw_soft_close_fails_to_serialize | open |  |
+| account_rules_and_ledger_identity_change_under_read_committed_only | open |  |
+| a_period_is_created_under_read_committed_only | open |  |
+| an_entry_records_the_time_it_was_written_not_its_transaction_start | open |  |
+| recorded_times_keep_microseconds_so_later_numbers_get_later_times | open |  |
+| every_guard_function_pins_its_search_path | open |  |
+| ledger_settings_are_guarded_by_the_database_too | open |  |
+| never_negative_turns_on_after_use_but_not_off | open |  |
+| preparing_periods_waits_for_the_ledger_before_the_period_lock | open |  |
+| verify_finds_breaches_planted_past_the_triggers | open |  |
+
+## tests/Feature/PostingTest.php
+
+| test | in | note |
+| --- | --- | --- |
+| a_sale_with_tax_is_stored_as_balanced_transfers | open |  |
+| a_group_account_balance_is_refused_not_a_silent_zero | open |  |
+| preview_shows_debits_and_credits_without_writing | open |  |
+| an_unbalanced_entry_is_refused_with_its_journal | open |  |
+| a_full_swap_is_caught_when_one_side_is_wrong | open |  |
+| a_single_line_entry_is_refused | open |  |
+| unknown_and_group_accounts_are_refused | open |  |
+| party_rules | open |  |
+| an_account_cannot_go_up_and_down_in_one_entry | open |  |
+| an_archived_account_is_refused | open |  |
+| guards_on_amounts_and_dates | open |  |
+| sqlite_posts_only_with_foreign_keys_enforced | open |  |
+| a_party_type_with_a_colon_is_refused | open |  |
+| amounts_are_positive | open |  |
+| a_failed_post_leaves_nothing_behind | open |  |
+| ledgers_are_isolated | open |  |
+| a_ledger_with_entries_keeps_its_identity | open |  |
+| account_parent_rules | open |  |
+| a_contra_account_increases_on_the_opposite_side | open |  |
+| prepare_periods_creates_rows_ahead | open |  |
+| balance_dates_must_be_strict | open |  |
+| entry_rows_are_written_once | open |  |
+| a_parent_with_children_stays_a_group | open |  |
+| only_assets_and_liabilities_are_revaluable | open |  |
+| a_ledger_needs_a_saved_owner_and_a_real_start_date | open |  |
+| an_unknown_currency_is_refused_on_read | open |  |
+| year_zero_is_not_a_date | open |  |
+| preview_refuses_what_post_refuses_in_the_draft | open |  |
+| setup_arguments_are_refused_as_invalid_arguments | open |  |
+| a_deep_chart_is_not_reported_as_a_cycle | open |  |
+| a_purge_erases_every_kind_of_row_and_a_recreated_ledger_starts_clean | open |  |
+| a_ledger_purged_already_is_refused | open |  |
+| an_unknown_fixed_currency_in_a_chart_is_an_invalid_entry | open |  |
+| meta_that_cannot_be_stored_as_json_is_refused_by_the_draft | open |  |
+| an_account_is_never_deleted | open |  |
+| a_moved_subtree_counts_toward_the_depth_limit | open |  |
+| migrations_refuse_a_table_prefix | open |  |
+| each_ledger_keeps_the_settings_it_was_created_with | open |  |
+| a_ledgers_settings_change_only_until_they_are_used | open |  |
+| the_exchange_account_cannot_be_frozen_one_way | open |  |
+| seed_chart_refuses_a_typo_and_an_account_whose_rules_differ | open |  |
+| ids_are_lower_case_and_dates_serialize_as_accounting_dates | open |  |
+| a_partly_published_config_keeps_the_defaults_it_leaves_out | open |  |
+| the_facade_can_be_faked_in_application_tests | open |  |
+
+## tests/Feature/ReversalTest.php
+
+| test | in | note |
+| --- | --- | --- |
+| a_reversal_mirrors_every_transfer_in_the_open_period | open |  |
+| reversing_twice_returns_the_same_reversal | open |  |
+| a_reversal_cannot_be_reversed | open |  |
+| a_reversal_needs_a_reason | open |  |
+| an_archived_account_can_still_be_reversed | open |  |
+| a_reversal_of_a_closed_period_is_dated_today | open |  |
+| today_is_the_ledgers_day_not_utc | open |  |
+| reversal_works_with_an_enforced_morph_map | open |  |
+| an_explicit_reversal_date_is_checked_like_a_posting_date | open |  |
+| a_reason_too_long_for_the_description_is_refused | open |  |
+| a_lowered_line_cap_does_not_block_a_reversal | open |  |
+| a_second_reversal_with_another_date_is_refused | open |  |
+| an_unsaved_entry_is_refused_as_an_invalid_argument | open |  |
+| an_actor_too_long_for_its_columns_is_refused_before_writing | open |  |
+| a_reversal_mirrors_the_stored_entry_not_the_relation_the_caller_loaded | open |  |
+| a_reversal_is_never_dated_before_its_original | open |  |
+| a_raw_reversal_dated_before_its_original_is_reported | open |  |
+| a_reason_that_is_not_utf8_is_an_invalid_argument | open |  |
+| an_entry_of_another_ledger_is_not_reversed_through_this_one | open |  |
+| the_database_refuses_a_reversal_of_another_ledgers_entry | open |  |
+
+## tests/Feature/RobustnessTest.php
+
+| test | in | note |
+| --- | --- | --- |
+| a_hold_ends_though_its_accounts_were_archived_or_its_value_passed_the_cap | open |  |
+| a_settlement_keeps_the_checks_on_what_the_caller_chose | open |  |
+| reopening_a_period_that_was_never_closed_writes_nothing | open |  |
+| every_run_of_a_year_closes_into_one_account_even_after_one_that_nets_to_zero | open |  |
+| retained_earnings_must_be_able_to_take_a_loss | open |  |
+| an_unchanged_rerun_returns_the_latest_run_whatever_the_writers_clock | open |  |
+| balances_work_with_lazy_loading_prevented | open |  |
+| retries_and_reversals_do_not_read_a_lagging_replica | open |  |
+| a_currency_known_in_one_database_is_looked_up_again_in_another | open |  |
+| a_purge_that_rolls_back_leaves_the_model_saved | open |  |
+| every_operation_on_a_purged_ledger_names_the_reason | open |  |
+| an_unknown_account_is_an_invalid_entry_wherever_it_is_named | open |  |
+| verify_is_not_ok_when_it_checked_nothing | open |  |
+| verify_reads_the_ledgers_current_settings | open |  |
+| a_verify_command_that_cannot_read_exits_unchecked | open |  |
+| verify_sees_what_only_postgresql_constrains | open |  |
+| a_document_counter_is_not_read_as_a_gap_once_its_series_numbers_the_journal | open |  |
+| an_error_message_shows_the_start_of_a_large_draft | open |  |
+| a_date_before_the_persian_calendar_is_named_as_the_reason | open |  |
+| a_chart_larger_than_the_parameter_limit_closes_reports_and_purges | open |  |
+| the_year_end_account_cannot_become_never_negative | open |  |
+| recorded_times_serialize_as_the_same_instant_in_any_timezone | open |  |
+| revaluing_a_ledger_without_foreign_balances_needs_no_exchange_account | open |  |
+| a_deleted_partys_balance_can_still_be_read | open |  |
+| periods_are_prepared_and_years_closed_within_bounds | open |  |
+| an_income_statement_is_not_emptied_by_a_close_that_commits_while_it_reads | open |  |
+| a_failing_check_keeps_what_it_found | open |  |
+| tampering_shows_next_to_a_period_of_unknown_status | open |  |
+| a_currency_deleted_after_it_was_read_is_unknown | open |  |
+| publishing_the_migrations_again_adds_only_new_ones | open |  |
+
+## tests/Feature/SequenceTest.php
+
+| test | in | note |
+| --- | --- | --- |
+| entries_are_not_numbered_by_default | open |  |
+| entry_numbers_restart_each_fiscal_year | open |  |
+| numbers_need_a_transaction | open |  |
+| a_rolled_back_number_is_reused | open |  |
+| gapless_check_handles_like_wildcards_in_the_series | open |  |
+| the_entry_series_is_not_for_documents | open |  |
+| the_allocator_refuses_the_entry_series_too | open |  |
+| an_unsaved_ledger_has_no_numbers | open |  |
+| a_series_never_contains_the_separator | open |  |
+| a_fiscal_year_keeps_the_series_it_started_with | open |  |
+| a_fiscal_year_keeps_whether_it_is_numbered | open |  |
+| an_entry_series_too_long_for_the_number_is_refused | open |  |
+| verify_checks_every_series_entries_were_numbered_in | open |  |
+| a_year_does_not_continue_a_document_counter | open |  |
+| a_series_that_reads_as_false_numbers_the_whole_year | open |  |
+| a_years_first_posting_takes_the_lock_every_setting_shares | open |  |
+| numbers_swapped_between_two_years_are_reported | open |  |
+| an_entry_deleted_from_the_middle_leaves_a_reported_gap | open |  |
+
+## tests/Feature/WalletTest.php
+
+| test | in | note |
+| --- | --- | --- |
+| a_user_cannot_withdraw_more_than_they_have | open |  |
+| a_reversal_may_go_negative_and_is_reported | open |  |
+| rows_without_a_party_are_their_own_balance | open |  |
+| a_hold_is_placed_then_settled | open |  |
+| a_released_hold_gives_the_money_back | open |  |
+| a_hold_ends_for_a_party_hidden_by_a_global_scope | open |  |
+| a_contra_never_negative_account_is_guarded_on_its_own_side | open |  |
+| a_never_negative_balance_is_guarded_per_currency | open |  |
+| only_a_placement_made_by_place_can_end | open |  |
+| a_hold_ends_after_its_party_row_is_deleted | open |  |
+| a_second_settle_elsewhere_says_the_hold_already_ended | open |  |
+| a_hold_refuses_accounts_of_another_ledger | open |  |
+| the_hold_purposes_belong_to_holds | open |  |
+| place_does_not_replay_a_hold_that_ended | open |  |
+| a_hold_moves_money_between_liabilities_only | open |  |
+| a_future_dated_deposit_does_not_fund_a_withdrawal_today | open |  |
+| a_backdated_decrease_cannot_take_a_balance_negative_in_between | open |  |
+| a_shortfall_hidden_by_a_future_deposit_is_reported | open |  |
+| holds_record_who_placed_settled_and_released_them | open |  |
+| settle_takes_the_paying_asset_out_at_its_own_carrying_value | open |  |
+| a_hold_on_a_revalued_account_ends_at_its_carrying_value | open |  |
+| a_reversed_revaluation_does_not_average_the_holds_it_touched | open |  |
+| a_hold_placed_after_a_revaluation_on_its_date_was_not_revalued | open |  |
+| a_row_backdated_behind_a_revaluation_stays_apart_from_the_holds | open |  |
+| an_entry_written_after_a_revaluation_sorts_after_it_whatever_its_clock | open |  |
+| each_hold_is_revalued_on_its_own | open |  |
+| a_held_account_must_take_the_document_as_party | open |  |
+| a_hold_does_not_end_when_other_rows_sit_under_its_document | open |  |
+| a_base_currency_hold_does_not_end_when_other_rows_sit_under_its_document | open |  |
+| a_hold_does_not_end_when_another_currency_sits_under_its_document | open |  |
+| a_hold_ends_for_the_party_it_was_placed_for_whatever_became_of_its_alias | open |  |
+| a_base_currency_hold_settles_and_releases_at_its_amount | open |  |
+| balance_locks_are_taken_in_one_order_however_the_lines_pair | open |  |
+| reversing_a_run_dated_before_an_earlier_written_outcome_clears_what_it_left | open |  |
+| a_document_that_cannot_be_a_party_is_not_held | open |  |
+| a_revaluation_does_not_ask_for_holds_that_ended | open |  |
+| hold_entries_are_not_reversed | open |  |
+| a_failed_payout_goes_back_to_the_user_and_a_new_hold_retries_it | open |  |
+| a_reversed_run_under_an_ended_hold_is_cleared_by_the_next_run | open |  |
+| a_hold_is_placed_only_from_a_never_negative_balance | open |  |
+| a_foreign_hold_is_settled_with_the_paying_accounts_carrying_value | open |  |
+| never_negative_can_be_turned_on_after_use_but_not_off | open |  |
+
+## tests/Feature/YearEndTest.php
+
+| test | in | note |
+| --- | --- | --- |
+| soft_close_allows_only_adjusting_entries | open |  |
+| a_soft_close_can_be_reopened_but_a_hard_close_cannot | open |  |
+| a_hard_close_needs_earlier_periods_hard_closed | open |  |
+| reversal_dating_and_adjustments | open |  |
+| closing_a_year_moves_profit_into_retained_earnings | open |  |
+| years_close_in_order_and_are_never_reversed | open |  |
+| a_year_with_nothing_to_close_does_not_block_the_next | open |  |
+| the_year_end_close_sweeps_the_years_own_rows_once_earlier_years_are_behind_a_hard_close | open |  |
+| retained_earnings_must_be_a_plain_equity_account | open |  |
+| retained_earnings_is_not_a_contra_account | open |  |
+| soft_close_and_reopen_record_who_did_them | open |  |
+| a_year_is_not_closed_before_it_ends | open |  |
+| offsetting_years_still_close_in_order | open |  |
+| a_hard_close_out_of_order_checks_every_year_it_covers | open |  |
+| retained_earnings_must_be_usable | open |  |
+| the_last_period_of_a_year_closes_only_after_the_year_end_close | open |  |
+| an_early_year_end_close_is_capped_like_postings | open |  |
+| without_sequential_closing_the_year_end_close_reaches_an_idle_last_month | open |  |
+| every_run_of_a_year_closes_into_the_same_account | open |  |
