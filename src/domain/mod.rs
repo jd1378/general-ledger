@@ -1,6 +1,7 @@
 //! Pure rules and types: no SQL, no I/O.
 
 pub(crate) mod allocation;
+pub(crate) mod breach;
 pub(crate) mod calendar;
 pub(crate) mod dates;
 pub(crate) mod ints;

@@ -10,6 +10,7 @@ mod domain;
 mod error;
 
 pub use domain::allocation::allocate;
+pub use domain::breach::{Breach, InvariantReport, Severity};
 pub use domain::calendar::{JalaliMonthlyCalendar, MonthlyCalendar, PeriodCalendar};
 pub use domain::pairer::{PairedTransfer, ResolvedLine, TransferKind};
 pub use domain::reference::{AsReference, Reference};
