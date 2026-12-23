@@ -14,7 +14,8 @@ use crate::error::Result;
 /// Every account of the ledger as a row of a report, by code. Only what a report shows is read, so an account with a rule
 /// nobody knows, which the invariants report, does not take the reports away.
 pub(crate) async fn accounts(conn: &mut Conn<'_>, ledger_id: &str) -> Result<Vec<TrialBalanceRow>> {
-    let sql = "select id, code, name, type, contra, parent_id from accounting_accounts where ledger_id = $1 order by code";
+    let sql =
+        "select id, code, name, type, contra, parent_id from accounting_accounts where ledger_id = $1 order by code";
     conn.fetch_all(sql, &[Val::Id(ledger_id)])
         .await?
         .iter()
@@ -35,7 +36,12 @@ pub(crate) async fn accounts(conn: &mut Conn<'_>, ledger_id: &str) -> Result<Vec
 }
 
 /// Signed base-currency sums per revenue and expense account over `[from, to]`, without the year-end closing entries.
-pub(crate) async fn income(conn: &mut Conn<'_>, ledger_id: &str, from: Date, to: Date) -> Result<BTreeMap<String, i64>> {
+pub(crate) async fn income(
+    conn: &mut Conn<'_>,
+    ledger_id: &str,
+    from: Date,
+    to: Date,
+) -> Result<BTreeMap<String, i64>> {
     // The accounts are named up front: the rows are then read along the per-account indexes, with no join per row. The
     // closing entries are found in the same statement as the rows: read before it, one that commits in between would
     // sweep the report to zero.
@@ -56,8 +62,7 @@ pub(crate) async fn income(conn: &mut Conn<'_>, ledger_id: &str, from: Date, to:
          group by s.account_id",
         conn.any("s.account_id", 2)
     );
-    let args =
-        [Val::Id(ledger_id), Val::Ids(&accounts), Val::Date(from), Val::Date(to), Val::Text(FISCAL_YEAR_SOURCE)];
+    let args = [Val::Id(ledger_id), Val::Ids(&accounts), Val::Date(from), Val::Date(to), Val::Text(FISCAL_YEAR_SOURCE)];
     conn.fetch_all(sql, &args).await?.iter().map(|row| Ok((row.text("account_id")?, row.sum("net")?))).collect()
 }
 

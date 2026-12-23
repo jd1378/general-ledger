@@ -42,12 +42,8 @@ pub(crate) async fn read_one_snapshot(conn: &mut Conn<'_>) -> Result<()> {
 
 /// The ids of the next ledgers after `after`, at most 100.
 pub(crate) async fn ledger_ids(conn: &mut Conn<'_>, after: &str) -> Result<Vec<String>> {
-    ids(
-        conn,
-        "select id from accounting_ledgers where id > $1 order by id limit 100".to_owned(),
-        &[Val::Text(after)],
-    )
-    .await
+    ids(conn, "select id from accounting_ledgers where id > $1 order by id limit 100".to_owned(), &[Val::Text(after)])
+        .await
 }
 
 async fn ids(conn: &mut Conn<'_>, sql: String, args: &[Val<'_>]) -> Result<Vec<String>> {
@@ -84,11 +80,7 @@ pub(crate) async fn incomplete_entries(conn: &mut Conn<'_>, ledger_id: &str) -> 
     .await
 }
 
-pub(crate) async fn malformed_transfers(
-    conn: &mut Conn<'_>,
-    ledger_id: &str,
-    base_currency: &str,
-) -> Result<Vec<i64>> {
+pub(crate) async fn malformed_transfers(conn: &mut Conn<'_>, ledger_id: &str, base_currency: &str) -> Result<Vec<i64>> {
     // SQLite keeps 10.5 in an integer column.
     let fractions =
         if conn.is_postgres() { "" } else { " or typeof(t.amount) <> 'integer' or typeof(t.base_amount) <> 'integer'" };
@@ -183,7 +175,8 @@ pub(crate) struct StoredPeriod {
     pub(crate) checksum: Option<String>,
 }
 
-const PERIOD: &str = "select p.id, p.key, p.fiscal_year, p.starts_on, p.ends_before, p.status, p.entry_count, p.checksum
+const PERIOD: &str =
+    "select p.id, p.key, p.fiscal_year, p.starts_on, p.ends_before, p.status, p.entry_count, p.checksum
      from accounting_periods p where p.ledger_id = $1";
 
 fn stored_period(row: &Row) -> Result<StoredPeriod> {
@@ -404,11 +397,7 @@ fn bad_balance(row: &Row) -> Result<BadBalance> {
 
 /// The `never_negative` balances that are below zero at the end of `today` or of a later day with rows, at their lowest.
 /// Filtered in the database, so a ledger with many parties is never loaded whole.
-pub(crate) async fn negative_balances(
-    conn: &mut Conn<'_>,
-    ledger_id: &str,
-    today: Date,
-) -> Result<Vec<BadBalance>> {
+pub(crate) async fn negative_balances(conn: &mut Conn<'_>, ledger_id: &str, today: Date) -> Result<Vec<BadBalance>> {
     // Natural units (up = positive), with every row up to today in today's bucket.
     let sql = format!(
         "select code, currency, party_type, party_id, cast(min(balance) as text) as total from (

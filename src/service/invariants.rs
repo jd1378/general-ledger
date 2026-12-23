@@ -171,7 +171,8 @@ impl Accounting {
         if checked == 0 {
             // A wrong selection, or a connection to the wrong database, must not read as sound books.
             breaches.push(
-                Breach::new("ledger_exists", "", "no ledger was given; nothing was checked").severity(Severity::Unchecked),
+                Breach::new("ledger_exists", "", "no ledger was given; nothing was checked")
+                    .severity(Severity::Unchecked),
             );
         }
         Ok(InvariantReport { breaches })
@@ -369,10 +370,8 @@ async fn ledger_balances(conn: &mut Conn<'_>, ledger: &Ledger, found: &mut Findi
     for sum in checks::currency_sums(conn, &ledger.id).await? {
         base = ints::add(base, sum.base)?;
         if sum.amount != 0 {
-            found.integrity(
-                format!("ledger does not balance in {}", sum.currency),
-                json!({ "currency": sum.currency }),
-            );
+            found
+                .integrity(format!("ledger does not balance in {}", sum.currency), json!({ "currency": sum.currency }));
         }
     }
     if base != 0 {
@@ -385,11 +384,7 @@ async fn ledger_balances(conn: &mut Conn<'_>, ledger: &Ledger, found: &mut Findi
 /// account's fixed currency, and its party rule. A cross-ledger side is a tenant leak. The exchange account only carries
 /// generated rows: a `normal` row on it was written directly. Accounts themselves keep the row rules SQLite has no CHECK
 /// for: a known type and party rule, and only assets and liabilities revaluable.
-async fn transfers_match_their_accounts(
-    conn: &mut Conn<'_>,
-    ledger: &Ledger,
-    found: &mut Findings<'_>,
-) -> Result<()> {
+async fn transfers_match_their_accounts(conn: &mut Conn<'_>, ledger: &Ledger, found: &mut Findings<'_>) -> Result<()> {
     let accounts = checks::invalid_accounts(conn, &ledger.id).await?;
     found.list(Severity::Integrity, &accounts, "accounts breaking their row rules", |(id, code)| {
         let message = format!("account {code} has an invalid type, parties rule or revaluable flag");
@@ -478,10 +473,7 @@ async fn closed_periods_unchanged(conn: &mut Conn<'_>, ledger: &Ledger, found: &
             );
         }
         if periods::stored_certificate(conn, &period.id, entry_count).await? != checksum {
-            found.integrity(
-                format!("stored totals of period {key} disagree with its lines"),
-                json!({ "period": key }),
-            );
+            found.integrity(format!("stored totals of period {key} disagree with its lines"), json!({ "period": key }));
         }
     }
     Ok(())
@@ -503,7 +495,9 @@ async fn numbers_are_gapless(conn: &mut Conn<'_>, ledger: &Ledger, found: &mut F
         let numbered = checks::numbered(conn, &ledger.id, &prefix, scope).await?;
         let count = numbered.count;
         counted += count;
-        let suffix = |number: &Option<String>| number.as_deref().map(|number| leading_int(number.strip_prefix(&prefix).unwrap_or_default()));
+        let suffix = |number: &Option<String>| {
+            number.as_deref().map(|number| leading_int(number.strip_prefix(&prefix).unwrap_or_default()))
+        };
         let (lowest, highest) = (suffix(&numbered.lowest), suffix(&numbered.highest));
 
         if numbered.non_canonical > 0 {
@@ -584,11 +578,7 @@ fn leading_int(text: &str) -> i64 {
 /// loss stayed on the balance sheet instead of reaching the exchange account (relieve at the carrying value and declare
 /// the difference as an exchange gain or loss). Revaluable accounts are left out: the next revaluation clears such a
 /// residue into the exchange account.
-async fn empty_holdings_carry_no_value(
-    conn: &mut Conn<'_>,
-    ledger: &Ledger,
-    found: &mut Findings<'_>,
-) -> Result<()> {
+async fn empty_holdings_carry_no_value(conn: &mut Conn<'_>, ledger: &Ledger, found: &mut Findings<'_>) -> Result<()> {
     let empty = checks::empty_holdings_with_value(conn, &ledger.id, &ledger.base_currency).await?;
     found.list(Severity::Attention, &empty, "empty holdings that carry a value", |b| {
         let message = format!(
@@ -613,8 +603,7 @@ async fn balances_fit(conn: &mut Conn<'_>, ledger: &Ledger, found: &mut Findings
             "account {} holds {} {} (base {}), more than half of what a 64-bit integer holds",
             b.code, b.amount, b.currency, b.base
         );
-        let context =
-            json!({ "account": b.code, "currency": b.currency, "amount": b.amount, "base_amount": b.base });
+        let context = json!({ "account": b.code, "currency": b.currency, "amount": b.amount, "base_amount": b.base });
         (message, context)
     });
     Ok(())

@@ -191,10 +191,7 @@ impl Statement {
     /// # Ok(())
     /// # }
     /// ```
-    pub fn lines<'a>(
-        &'a self,
-        conn: impl Into<Conn<'a>>,
-    ) -> impl Stream<Item = Result<StatementLine>> + Send + 'a {
+    pub fn lines<'a>(&'a self, conn: impl Into<Conn<'a>>) -> impl Stream<Item = Result<StatementLine>> + Send + 'a {
         let reader = Reader {
             statement: self,
             conn: conn.into(),
