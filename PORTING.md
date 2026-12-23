@@ -8,7 +8,9 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 
 - **A sum past 64 bits is an error on both databases** (`Error::Overflow`). On SQLite, PHP's `fetchAll()` raises nothing when the sum of a later row overflows: it returns the rows before it. The PHP package then answers with part of a report (a trial balance of one account with `balanced: false`, seen with PHP 8.4.28 and SQLite 3.46.1), and a check of `verify()` that stopped this way counts as passed. When the first row overflows, and on PostgreSQL, PHP throws too. Test: `a_sum_past_64_bits_is_an_error_not_a_partial_report`.
 - `verify()` takes ledger ids. An id that does not exist is a finding (`unchecked`, exit code 3), where the PHP command refuses by itself. The built-in checks always run and cannot be registered a second time.
+- An account whose stored `parties` is not a rule the package knows is refused by `account()`, `accounts()` and everything that needs its rules. PHP reads such an account and only fails when it looks at the rule. Only a raw write can store one, and only on SQLite: PostgreSQL has a constraint for it. The trial balance and the income statement still show the account, and `verify()` reports it.
 - As of 9999-12-31 on SQLite, balances use the certificates of closed periods, as they do on PostgreSQL. PHP compares that date with "10000-01-01" as text there and reads every row instead. The answers are the same unless the books were changed by hand.
+- A date before the Persian calendar is refused with "The Persian calendar starts on 0622-03-21", the first day both packages take. The PHP package's text says 0622-03-22. This changes the text that `a_date_before_the_persian_calendar_is_named_as_the_reason` looks for.
 - Persian dates follow the calendar of ICU 76, like PHP built with it. ICU 77 and later place some leap years differently from about the year 1502 on.
 
 ## tests/Unit/AllocationTest.php
@@ -51,7 +53,7 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 
 | test | in | note |
 | --- | --- | --- |
-| a_certificate_checksum_cannot_collide_through_party_ids | open |  |
+| a_certificate_checksum_cannot_collide_through_party_ids | `src/domain/period.rs` |  |
 | integer_helpers_refuse_instead_of_overflowing | `src/domain/ints.rs` | `null` (a sum of no rows) is read by `Row::sum`, which gives 0 |
 | isolation_levels_are_normalized_across_drivers | not ported | Laravel and MySQL only: it turns the level names of several PDO drivers into one form |
 
@@ -61,8 +63,8 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | --- | --- | --- |
 | overdraft_by_exactly_one_unit_is_refused | open |  |
 | a_later_decrease_in_another_currency_does_not_block_a_withdrawal | open |  |
-| entries_on_the_first_day_after_a_hard_close_count_in_balances | open |  |
-| a_statement_includes_its_last_day | open |  |
+| entries_on_the_first_day_after_a_hard_close_count_in_balances | `tests/reports.rs` |  |
+| a_statement_includes_its_last_day | `tests/reports.rs` |  |
 | a_close_waits_for_the_period_to_end | open |  |
 | a_soft_close_waits_for_the_period_to_end | open |  |
 | the_day_after_a_soft_close_takes_ordinary_entries | open |  |
@@ -73,10 +75,10 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | retrying_a_key_with_the_opposite_direction_is_a_conflict | open |  |
 | retrying_a_key_for_another_party_is_a_conflict | open |  |
 | retrying_a_key_with_another_base_amount_is_a_conflict | open |  |
-| the_checker_finds_each_planted_breach | open |  |
-| the_checker_finds_a_balance_one_unit_below_zero | open |  |
-| the_checker_finds_a_tampered_closed_period | open |  |
-| the_checker_finds_a_contra_balance_below_zero | open |  |
+| the_checker_finds_each_planted_breach | `tests/reports.rs` | SQLite only, as in PHP |
+| the_checker_finds_a_balance_one_unit_below_zero | `tests/reports.rs` | SQLite only, as in PHP |
+| the_checker_finds_a_tampered_closed_period | `tests/reports.rs` | SQLite only, as in PHP |
+| the_checker_finds_a_contra_balance_below_zero | `tests/reports.rs` | SQLite only, as in PHP |
 | an_account_does_not_go_both_up_and_down_in_one_entry | open |  |
 | the_first_day_after_a_hard_close_takes_entries_and_the_last_day_before_does_not | open |  |
 | a_period_closes_on_the_day_after_it_ends | open |  |
@@ -84,7 +86,7 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | a_missing_period_behind_a_hard_close_does_not_reopen | open |  |
 | a_year_with_only_expenses_is_closed_before_its_last_period | open |  |
 | an_unchanged_rerun_after_ten_runs_returns_the_tenth | open |  |
-| the_checker_finds_each_breach_at_its_edge | open |  |
+| the_checker_finds_each_breach_at_its_edge | `tests/reports.rs` | SQLite only, as in PHP |
 
 ## tests/Feature/CurrencyTest.php
 
@@ -153,30 +155,30 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 
 | test | in | note |
 | --- | --- | --- |
-| a_healthy_ledger_passes_every_check | open |  |
-| a_raw_write_that_bypasses_the_app_is_caught | open |  |
-| one_account_between_two_party_types_is_not_malformed | open |  |
-| raw_rows_a_constraint_would_refuse_are_reported_on_sqlite | open |  |
-| a_reversal_that_is_not_an_exact_mirror_is_reported | open |  |
-| a_period_key_the_calendar_rejects_is_a_breach_not_a_crash | open |  |
-| a_check_that_cannot_load_does_not_hide_the_others | open |  |
-| the_worst_finding_decides_the_exit_code | open |  |
-| verifying_an_unknown_ledger_fails | open |  |
-| a_non_ascii_entry_series_is_gapless | open |  |
-| a_mirrored_reversal_of_another_ledgers_entry_is_reported | open |  |
-| entry_numbers_are_checked_as_the_range_1_to_n | open |  |
-| a_non_digit_number_suffix_cannot_hide_a_gap | open |  |
-| an_entry_without_a_number_in_a_numbered_year_is_a_breach | open |  |
-| row_rules_sqlite_has_no_check_for_are_reported | open |  |
-| rows_stay_in_their_ledger_on_every_driver | open |  |
-| a_stored_fiscal_year_the_calendar_disagrees_with_is_a_breach | open |  |
-| numbers_in_a_non_canonical_form_cannot_hide_a_gap | open |  |
-| a_capped_breach_list_says_it_was_capped | open |  |
-| verify_fails_when_there_was_nothing_to_check | open |  |
-| the_built_in_checks_run_whatever_the_config_lists | open |  |
-| a_hard_closed_period_set_back_to_open_is_reported | open |  |
+| a_healthy_ledger_passes_every_check | `tests/invariants.rs` |  |
+| a_raw_write_that_bypasses_the_app_is_caught | `tests/invariants.rs` |  |
+| one_account_between_two_party_types_is_not_malformed | `tests/invariants.rs` |  |
+| raw_rows_a_constraint_would_refuse_are_reported_on_sqlite | `tests/invariants.rs` | SQLite only, as in PHP |
+| a_reversal_that_is_not_an_exact_mirror_is_reported | `tests/invariants.rs` | SQLite only, as in PHP |
+| a_period_key_the_calendar_rejects_is_a_breach_not_a_crash | `tests/invariants.rs` |  |
+| a_check_that_cannot_load_does_not_hide_the_others | `tests/invariants.rs` | a check is a value, not a class name, so the test uses one whose `check` fails |
+| the_worst_finding_decides_the_exit_code | `tests/invariants.rs` |  |
+| verifying_an_unknown_ledger_fails | `tests/invariants.rs` | through `verify()` and its exit code; there is no command |
+| a_non_ascii_entry_series_is_gapless | `tests/invariants.rs` |  |
+| a_mirrored_reversal_of_another_ledgers_entry_is_reported | `tests/invariants.rs` | SQLite only, as in PHP |
+| entry_numbers_are_checked_as_the_range_1_to_n | `tests/invariants.rs` | SQLite only, as in PHP |
+| a_non_digit_number_suffix_cannot_hide_a_gap | `tests/invariants.rs` | SQLite only, as in PHP |
+| an_entry_without_a_number_in_a_numbered_year_is_a_breach | `tests/invariants.rs` |  |
+| row_rules_sqlite_has_no_check_for_are_reported | `tests/invariants.rs` | SQLite only, as in PHP |
+| rows_stay_in_their_ledger_on_every_driver | `tests/invariants.rs` |  |
+| a_stored_fiscal_year_the_calendar_disagrees_with_is_a_breach | `tests/invariants.rs` |  |
+| numbers_in_a_non_canonical_form_cannot_hide_a_gap | `tests/invariants.rs` | SQLite only, as in PHP |
+| a_capped_breach_list_says_it_was_capped | `tests/invariants.rs` | SQLite only, as in PHP |
+| verify_fails_when_there_was_nothing_to_check | `tests/invariants.rs` |  |
+| the_built_in_checks_run_whatever_the_config_lists | `tests/invariants.rs` |  |
+| a_hard_closed_period_set_back_to_open_is_reported | `tests/invariants.rs` | SQLite only, as in PHP |
 | an_entry_before_the_books_start_and_a_reversed_year_end_close_are_reported | open |  |
-| a_balance_close_to_the_64_bit_limit_is_reported_before_it_is_unreadable | open |  |
+| a_balance_close_to_the_64_bit_limit_is_reported_before_it_is_unreadable | `tests/invariants.rs` |  |
 
 ## tests/Feature/JalaliFiscalYearTest.php
 
@@ -229,9 +231,9 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | a_revaluation_target_keeps_the_sign_of_its_units | open |  |
 | the_rounding_tolerance_stops_at_one_per_converting_line | open |  |
 | an_exchange_result_takes_a_positive_amount_and_says_which_call_to_use | open |  |
-| balances_lists_every_currency_an_account_holds | open |  |
-| balances_reads_every_currency_of_one_party_as_of_a_date | open |  |
-| a_statement_reads_a_fixed_currency_account_in_its_own_units | open |  |
+| balances_lists_every_currency_an_account_holds | `tests/reports.rs` |  |
+| balances_reads_every_currency_of_one_party_as_of_a_date | `tests/reports.rs` |  |
+| a_statement_reads_a_fixed_currency_account_in_its_own_units | `tests/reports.rs` |  |
 
 ## tests/Feature/PeriodCloseTest.php
 
@@ -241,9 +243,9 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | closing_twice_is_a_no_op | open |  |
 | nothing_posts_into_or_behind_a_closed_period | open |  |
 | close_readiness | open |  |
-| balances_roll_forward_from_closed_periods_exactly | open |  |
-| roll_forward_is_skipped_over_an_out_of_order_close | open |  |
-| a_statement_shows_one_line_per_entry_with_the_other_side | open |  |
+| balances_roll_forward_from_closed_periods_exactly | `tests/reports.rs` |  |
+| roll_forward_is_skipped_over_an_out_of_order_close | `tests/reports.rs` |  |
+| a_statement_shows_one_line_per_entry_with_the_other_side | `tests/reports.rs` |  |
 | a_closed_period_model_is_final | open |  |
 | a_period_model_loaded_before_a_close_cannot_undo_it | open |  |
 | a_period_keeps_its_identity_and_bounds | open |  |
@@ -253,24 +255,24 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | a_day_before_the_books_start_is_not_open | open |  |
 | only_an_open_period_can_be_deleted | open |  |
 | a_reopened_period_keeps_its_close_record_and_cannot_be_deleted | open |  |
-| a_long_statement_pages_by_key_and_can_be_read_twice | open |  |
-| balances_inside_a_closed_period_and_after_an_out_of_order_close | open |  |
+| a_long_statement_pages_by_key_and_can_be_read_twice | `tests/reports.rs` |  |
+| balances_inside_a_closed_period_and_after_an_out_of_order_close | `tests/reports.rs` |  |
 | periods_before_the_books_start_are_not_closed | open |  |
 | a_soft_close_of_a_hard_closed_period_is_refused | open |  |
-| a_statement_reads_its_opening_when_enumerated | open |  |
-| a_statement_from_the_first_possible_day | open |  |
-| a_statement_balance_past_64_bits_overflows_cleanly | open |  |
-| a_party_statement_rolls_forward_that_party_only | open |  |
-| reads_refuse_an_unsaved_party_and_an_unknown_currency | open |  |
+| a_statement_reads_its_opening_when_enumerated | `tests/reports.rs` |  |
+| a_statement_from_the_first_possible_day | `tests/reports.rs` |  |
+| a_statement_balance_past_64_bits_overflows_cleanly | `tests/reports.rs` |  |
+| a_party_statement_rolls_forward_that_party_only | `tests/reports.rs` |  |
+| reads_refuse_an_unsaved_party_and_an_unknown_currency | `tests/reports.rs` | there is no unsaved model; a reference with an empty id is refused in its place |
 | a_reopen_before_the_books_start_is_refused_and_leaves_no_row | open |  |
 | rows_left_before_a_moved_start_do_not_block_closes | open |  |
-| a_swapped_date_range_is_refused_not_read_as_empty | open |  |
-| a_statement_credit_of_exactly_2_pow_63_overflows_cleanly | open |  |
-| a_close_committed_while_a_balance_is_read_is_not_lost | open |  |
+| a_swapped_date_range_is_refused_not_read_as_empty | `tests/reports.rs` |  |
+| a_statement_credit_of_exactly_2_pow_63_overflows_cleanly | `tests/reports.rs` |  |
+| a_close_committed_while_a_balance_is_read_is_not_lost | `tests/reports.rs` | PostgreSQL only: a second connection closes the period while a lock holds the reader between its two reads |
 | a_reopen_behind_a_hard_close_leaves_no_row | open |  |
 | reopening_an_idle_month_reopens_the_later_soft_closes | open |  |
 | no_period_past_a_year_end_closes_before_that_year_is_closed | open |  |
-| a_detailed_statement_reads_counter_accounts_from_the_whole_entry | open |  |
+| a_detailed_statement_reads_counter_accounts_from_the_whole_entry | `tests/reports.rs` |  |
 | recorded_times_are_utc_instants_whatever_the_app_timezone | open |  |
 | a_close_refused_for_an_earlier_month_writes_no_rows | open |  |
 | period_helpers_take_y_m_d_strings | open |  |
@@ -367,7 +369,7 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | test | in | note |
 | --- | --- | --- |
 | a_sale_with_tax_is_stored_as_balanced_transfers | open |  |
-| a_group_account_balance_is_refused_not_a_silent_zero | open |  |
+| a_group_account_balance_is_refused_not_a_silent_zero | `tests/reports.rs` |  |
 | preview_shows_debits_and_credits_without_writing | open |  |
 | an_unbalanced_entry_is_refused_with_its_journal | open |  |
 | a_full_swap_is_caught_when_one_side_is_wrong | open |  |
@@ -452,22 +454,22 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | a_purge_that_rolls_back_leaves_the_model_saved | open |  |
 | every_operation_on_a_purged_ledger_names_the_reason | open |  |
 | an_unknown_account_is_an_invalid_entry_wherever_it_is_named | open |  |
-| verify_is_not_ok_when_it_checked_nothing | open |  |
-| verify_reads_the_ledgers_current_settings | open |  |
-| a_verify_command_that_cannot_read_exits_unchecked | open |  |
-| verify_sees_what_only_postgresql_constrains | open |  |
-| a_document_counter_is_not_read_as_a_gap_once_its_series_numbers_the_journal | open |  |
+| verify_is_not_ok_when_it_checked_nothing | `tests/reports.rs` |  |
+| verify_reads_the_ledgers_current_settings | `tests/reports.rs` | `verify()` takes ids, so it cannot be handed a stale ledger |
+| a_verify_command_that_cannot_read_exits_unchecked | `tests/reports.rs` | on `examples/verify.rs`, the counterpart of the command |
+| verify_sees_what_only_postgresql_constrains | `tests/reports.rs` | SQLite only, as in PHP |
+| a_document_counter_is_not_read_as_a_gap_once_its_series_numbers_the_journal | `tests/reports.rs` |  |
 | an_error_message_shows_the_start_of_a_large_draft | open |  |
 | a_date_before_the_persian_calendar_is_named_as_the_reason | open |  |
 | a_chart_larger_than_the_parameter_limit_closes_reports_and_purges | open |  |
 | the_year_end_account_cannot_become_never_negative | open |  |
 | recorded_times_serialize_as_the_same_instant_in_any_timezone | open |  |
 | revaluing_a_ledger_without_foreign_balances_needs_no_exchange_account | open |  |
-| a_deleted_partys_balance_can_still_be_read | open |  |
+| a_deleted_partys_balance_can_still_be_read | `tests/reports.rs` | a party is a type and an id, so the test uses one that no table knows |
 | periods_are_prepared_and_years_closed_within_bounds | open |  |
 | an_income_statement_is_not_emptied_by_a_close_that_commits_while_it_reads | open |  |
-| a_failing_check_keeps_what_it_found | open |  |
-| tampering_shows_next_to_a_period_of_unknown_status | open |  |
+| a_failing_check_keeps_what_it_found | `tests/reports.rs` |  |
+| tampering_shows_next_to_a_period_of_unknown_status | `tests/reports.rs` | SQLite only, as in PHP |
 | a_currency_deleted_after_it_was_read_is_unknown | open |  |
 | publishing_the_migrations_again_adds_only_new_ones | open |  |
 
