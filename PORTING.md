@@ -310,7 +310,7 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | postings_of_one_year_wait_for_each_other_only_when_numbered | `tests/postgres_guards.rs` | PostgreSQL only |
 | a_first_posting_that_commits_midway_still_numbers_the_next_one | `tests/postgres_guards.rs` | PostgreSQL only |
 | a_reversal_holds_the_ledger_before_it_chooses_its_date | `tests/postgres_guards.rs` | PostgreSQL only |
-| a_year_end_close_holds_its_retained_earnings_account | open |  |
+| a_year_end_close_holds_its_retained_earnings_account | `tests/postgres_guards.rs` | PostgreSQL only |
 | a_serialization_failure_is_retried_by_the_documented_loop | `tests/postgres_guards.rs` | PostgreSQL only; the loop of README.md |
 | adding_a_child_account_does_not_scan_every_ledgers_accounts | `tests/postgres_guards.rs` | PostgreSQL only |
 | the_documented_application_role_can_run_the_books | `tests/postgres_guards.rs` | PostgreSQL only; the grants of SECURITY.md |
@@ -328,16 +328,16 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | a_posting_share_locks_the_accounts_it_reads_rules_from | `tests/postgres_guards.rs` | PostgreSQL only |
 | reparenting_share_locks_the_ancestors | `tests/postgres_guards.rs` | PostgreSQL only |
 | the_first_balance_lock_of_a_wallet_serializes_under_repeatable_read | `tests/postgres_guards.rs` | PostgreSQL only |
-| a_revaluation_writes_a_new_version_of_the_ledger_row | open |  |
+| a_revaluation_writes_a_new_version_of_the_ledger_row | `tests/postgres_guards.rs` | PostgreSQL only |
 | a_counter_committed_after_the_snapshot_is_never_number_zero | `tests/postgres_guards.rs` | PostgreSQL only |
-| a_hold_outcome_locks_the_placement | open |  |
+| a_hold_outcome_locks_the_placement | `tests/postgres_guards.rs` | PostgreSQL only |
 | a_period_keeps_its_bounds_and_never_reopens_behind_a_close | `tests/postgres_guards.rs` | PostgreSQL only |
 | a_reversal_row_must_name_what_it_reverses_is_not_a_reversal | `tests/postgres_guards.rs` | PostgreSQL only |
 | a_purge_after_a_posting_in_one_transaction_commits | `tests/postgres_guards.rs` |  |
 | counters_only_move_forward | `tests/postgres_guards.rs` | PostgreSQL only |
 | a_transfer_seq_outside_its_entry_is_refused | `tests/postgres_guards.rs` | PostgreSQL only |
 | racing_overlapping_periods_cannot_both_commit | `tests/postgres_guards.rs` | PostgreSQL only |
-| hold_outcomes_need_read_committed | open |  |
+| hold_outcomes_need_read_committed | `tests/postgres_guards.rs` | PostgreSQL only |
 | a_reversal_racing_one_with_another_date_is_refused | `tests/postgres_guards.rs` | PostgreSQL only |
 | a_revaluation_committed_while_a_reversal_waits_blocks_it | `tests/postgres_guards.rs` | PostgreSQL only |
 | a_posting_share_locks_the_exchange_account_it_checks | `tests/postgres_guards.rs` | PostgreSQL only |
