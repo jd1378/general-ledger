@@ -14,6 +14,7 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 - A series has no NUL byte, also the one that numbers entries (`Config::numbering_series`), and neither has a new name of a currency. PHP does not check these two; PostgreSQL then cuts the text there. Test: `a_nul_byte_is_refused_where_the_php_package_takes_it`.
 - The names of timezones are those of the tz database the application runs with, spelled exactly, with an area ("Europe/Berlin") or "UTC". PHP takes the names its own copy lists and leaves out some old aliases, which this crate takes.
 - `meta` is an object. PHP also takes a list.
+- `Holds::place()` reads its two accounts as they are stored, also when it is given an `Account`. PHP looks at the rules of the model it was given.
 - `update_account()` and `update_ledger()` apply a change to the row as it is after the wait for its lock. PHP writes the changed columns of a model that may have been read earlier.
 - Persian dates follow the calendar of ICU 76, like PHP built with it. ICU 77 and later place some leap years differently from about the year 1502 on.
 
@@ -107,7 +108,7 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 
 | test | in | note |
 | --- | --- | --- |
-| a_july_year_closes_on_june_30_and_its_last_period_after_that | open |  |
+| a_july_year_closes_on_june_30_and_its_last_period_after_that | `tests/fiscal_year.rs` |  |
 
 ## tests/Feature/IdempotencyTest.php
 
@@ -181,14 +182,14 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | verify_fails_when_there_was_nothing_to_check | `tests/invariants.rs` |  |
 | the_built_in_checks_run_whatever_the_config_lists | `tests/invariants.rs` |  |
 | a_hard_closed_period_set_back_to_open_is_reported | `tests/invariants.rs` | SQLite only, as in PHP |
-| an_entry_before_the_books_start_and_a_reversed_year_end_close_are_reported | open |  |
+| an_entry_before_the_books_start_and_a_reversed_year_end_close_are_reported | `tests/invariants.rs` | SQLite only, as in PHP |
 | a_balance_close_to_the_64_bit_limit_is_reported_before_it_is_unreadable | `tests/invariants.rs` |  |
 
 ## tests/Feature/JalaliFiscalYearTest.php
 
 | test | in | note |
 | --- | --- | --- |
-| a_mehr_year_closes_on_the_last_day_of_shahrivar | open |  |
+| a_mehr_year_closes_on_the_last_day_of_shahrivar | `tests/jalali_fiscal_year.rs` | the fiscal year of 1405-06 is read from its period |
 
 ## tests/Feature/MultiCurrencyTest.php
 
@@ -504,69 +505,69 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 
 | test | in | note |
 | --- | --- | --- |
-| a_user_cannot_withdraw_more_than_they_have | open |  |
-| a_reversal_may_go_negative_and_is_reported | open |  |
-| rows_without_a_party_are_their_own_balance | open |  |
-| a_hold_is_placed_then_settled | open |  |
-| a_released_hold_gives_the_money_back | open |  |
-| a_hold_ends_for_a_party_hidden_by_a_global_scope | open |  |
-| a_contra_never_negative_account_is_guarded_on_its_own_side | open |  |
-| a_never_negative_balance_is_guarded_per_currency | open |  |
-| only_a_placement_made_by_place_can_end | open |  |
-| a_hold_ends_after_its_party_row_is_deleted | open |  |
-| a_second_settle_elsewhere_says_the_hold_already_ended | open |  |
-| a_hold_refuses_accounts_of_another_ledger | open |  |
-| the_hold_purposes_belong_to_holds | open |  |
-| place_does_not_replay_a_hold_that_ended | open |  |
-| a_hold_moves_money_between_liabilities_only | open |  |
-| a_future_dated_deposit_does_not_fund_a_withdrawal_today | open |  |
-| a_backdated_decrease_cannot_take_a_balance_negative_in_between | open |  |
-| a_shortfall_hidden_by_a_future_deposit_is_reported | open |  |
-| holds_record_who_placed_settled_and_released_them | open |  |
-| settle_takes_the_paying_asset_out_at_its_own_carrying_value | open |  |
-| a_hold_on_a_revalued_account_ends_at_its_carrying_value | open |  |
-| a_reversed_revaluation_does_not_average_the_holds_it_touched | open |  |
-| a_hold_placed_after_a_revaluation_on_its_date_was_not_revalued | open |  |
-| a_row_backdated_behind_a_revaluation_stays_apart_from_the_holds | open |  |
-| an_entry_written_after_a_revaluation_sorts_after_it_whatever_its_clock | open |  |
-| each_hold_is_revalued_on_its_own | open |  |
-| a_held_account_must_take_the_document_as_party | open |  |
-| a_hold_does_not_end_when_other_rows_sit_under_its_document | open |  |
-| a_base_currency_hold_does_not_end_when_other_rows_sit_under_its_document | open |  |
-| a_hold_does_not_end_when_another_currency_sits_under_its_document | open |  |
-| a_hold_ends_for_the_party_it_was_placed_for_whatever_became_of_its_alias | open |  |
-| a_base_currency_hold_settles_and_releases_at_its_amount | open |  |
-| balance_locks_are_taken_in_one_order_however_the_lines_pair | open |  |
-| reversing_a_run_dated_before_an_earlier_written_outcome_clears_what_it_left | open |  |
-| a_document_that_cannot_be_a_party_is_not_held | open |  |
-| a_revaluation_does_not_ask_for_holds_that_ended | open |  |
-| hold_entries_are_not_reversed | open |  |
-| a_failed_payout_goes_back_to_the_user_and_a_new_hold_retries_it | open |  |
-| a_reversed_run_under_an_ended_hold_is_cleared_by_the_next_run | open |  |
-| a_hold_is_placed_only_from_a_never_negative_balance | open |  |
-| a_foreign_hold_is_settled_with_the_paying_accounts_carrying_value | open |  |
-| never_negative_can_be_turned_on_after_use_but_not_off | open |  |
+| a_user_cannot_withdraw_more_than_they_have | `tests/wallet.rs` |  |
+| a_reversal_may_go_negative_and_is_reported | `tests/wallet.rs` |  |
+| rows_without_a_party_are_their_own_balance | `tests/wallet.rs` |  |
+| a_hold_is_placed_then_settled | `tests/wallet.rs` |  |
+| a_released_hold_gives_the_money_back | `tests/wallet.rs` |  |
+| a_hold_ends_for_a_party_hidden_by_a_global_scope | `tests/wallet.rs` | the crate never loads a party, so there is no scope to hide one: a plain release |
+| a_contra_never_negative_account_is_guarded_on_its_own_side | `tests/wallet.rs` |  |
+| a_never_negative_balance_is_guarded_per_currency | `tests/wallet.rs` |  |
+| only_a_placement_made_by_place_can_end | `src/internal_tests.rs` | only code of the crate can make such a draft |
+| a_hold_ends_after_its_party_row_is_deleted | `tests/wallet.rs` | the crate never reads the table of a party: a plain release |
+| a_second_settle_elsewhere_says_the_hold_already_ended | `tests/wallet.rs` |  |
+| a_hold_refuses_accounts_of_another_ledger | `tests/wallet.rs` |  |
+| the_hold_purposes_belong_to_holds | `tests/wallet.rs` | the factory that takes them is private to the crate, so that call cannot be written |
+| place_does_not_replay_a_hold_that_ended | `tests/wallet.rs` |  |
+| a_hold_moves_money_between_liabilities_only | `tests/wallet.rs` |  |
+| a_future_dated_deposit_does_not_fund_a_withdrawal_today | `tests/wallet.rs` |  |
+| a_backdated_decrease_cannot_take_a_balance_negative_in_between | `tests/wallet.rs` |  |
+| a_shortfall_hidden_by_a_future_deposit_is_reported | `tests/wallet.rs` |  |
+| holds_record_who_placed_settled_and_released_them | `tests/wallet.rs` |  |
+| settle_takes_the_paying_asset_out_at_its_own_carrying_value | `tests/wallet.rs` |  |
+| a_hold_on_a_revalued_account_ends_at_its_carrying_value | `tests/wallet.rs` |  |
+| a_reversed_revaluation_does_not_average_the_holds_it_touched | `tests/wallet.rs` |  |
+| a_hold_placed_after_a_revaluation_on_its_date_was_not_revalued | `tests/wallet.rs` |  |
+| a_row_backdated_behind_a_revaluation_stays_apart_from_the_holds | `tests/wallet.rs` |  |
+| an_entry_written_after_a_revaluation_sorts_after_it_whatever_its_clock | `tests/wallet.rs` | the other host is an `Accounting` whose clock lags by hours, on the same day |
+| each_hold_is_revalued_on_its_own | `tests/wallet.rs` |  |
+| a_held_account_must_take_the_document_as_party | `tests/wallet.rs` |  |
+| a_hold_does_not_end_when_other_rows_sit_under_its_document | `tests/wallet.rs` |  |
+| a_base_currency_hold_does_not_end_when_other_rows_sit_under_its_document | `tests/wallet.rs` |  |
+| a_hold_does_not_end_when_another_currency_sits_under_its_document | `tests/wallet.rs` |  |
+| a_hold_ends_for_the_party_it_was_placed_for_whatever_became_of_its_alias | `tests/wallet.rs` | there is no morph map: the two aliases are two parties |
+| a_base_currency_hold_settles_and_releases_at_its_amount | `tests/wallet.rs` |  |
+| balance_locks_are_taken_in_one_order_however_the_lines_pair | `tests/wallet.rs` | a trigger writes down each lock, where PHP listens to the statements |
+| reversing_a_run_dated_before_an_earlier_written_outcome_clears_what_it_left | `tests/wallet.rs` |  |
+| a_document_that_cannot_be_a_party_is_not_held | `tests/wallet.rs` |  |
+| a_revaluation_does_not_ask_for_holds_that_ended | `tests/wallet.rs` |  |
+| hold_entries_are_not_reversed | `tests/wallet.rs` |  |
+| a_failed_payout_goes_back_to_the_user_and_a_new_hold_retries_it | `tests/wallet.rs` |  |
+| a_reversed_run_under_an_ended_hold_is_cleared_by_the_next_run | `tests/wallet.rs` |  |
+| a_hold_is_placed_only_from_a_never_negative_balance | `tests/wallet.rs` |  |
+| a_foreign_hold_is_settled_with_the_paying_accounts_carrying_value | `tests/wallet.rs` |  |
+| never_negative_can_be_turned_on_after_use_but_not_off | `tests/wallet.rs` |  |
 
 ## tests/Feature/YearEndTest.php
 
 | test | in | note |
 | --- | --- | --- |
-| soft_close_allows_only_adjusting_entries | open |  |
-| a_soft_close_can_be_reopened_but_a_hard_close_cannot | open |  |
-| a_hard_close_needs_earlier_periods_hard_closed | open |  |
-| reversal_dating_and_adjustments | open |  |
-| closing_a_year_moves_profit_into_retained_earnings | open |  |
-| years_close_in_order_and_are_never_reversed | open |  |
-| a_year_with_nothing_to_close_does_not_block_the_next | open |  |
-| the_year_end_close_sweeps_the_years_own_rows_once_earlier_years_are_behind_a_hard_close | open |  |
-| retained_earnings_must_be_a_plain_equity_account | open |  |
-| retained_earnings_is_not_a_contra_account | open |  |
-| soft_close_and_reopen_record_who_did_them | open |  |
-| a_year_is_not_closed_before_it_ends | open |  |
-| offsetting_years_still_close_in_order | open |  |
-| a_hard_close_out_of_order_checks_every_year_it_covers | open |  |
-| retained_earnings_must_be_usable | open |  |
-| the_last_period_of_a_year_closes_only_after_the_year_end_close | open |  |
-| an_early_year_end_close_is_capped_like_postings | open |  |
-| without_sequential_closing_the_year_end_close_reaches_an_idle_last_month | open |  |
-| every_run_of_a_year_closes_into_the_same_account | open |  |
+| soft_close_allows_only_adjusting_entries | `tests/year_end.rs` |  |
+| a_soft_close_can_be_reopened_but_a_hard_close_cannot | `tests/year_end.rs` |  |
+| a_hard_close_needs_earlier_periods_hard_closed | `tests/year_end.rs` |  |
+| reversal_dating_and_adjustments | `tests/year_end.rs` |  |
+| closing_a_year_moves_profit_into_retained_earnings | `tests/year_end.rs` |  |
+| years_close_in_order_and_are_never_reversed | `tests/year_end.rs` |  |
+| a_year_with_nothing_to_close_does_not_block_the_next | `tests/year_end.rs` |  |
+| the_year_end_close_sweeps_the_years_own_rows_once_earlier_years_are_behind_a_hard_close | `tests/year_end.rs` |  |
+| retained_earnings_must_be_a_plain_equity_account | `tests/year_end.rs` |  |
+| retained_earnings_is_not_a_contra_account | `tests/year_end.rs` |  |
+| soft_close_and_reopen_record_who_did_them | `tests/year_end.rs` |  |
+| a_year_is_not_closed_before_it_ends | `tests/year_end.rs` |  |
+| offsetting_years_still_close_in_order | `tests/year_end.rs` |  |
+| a_hard_close_out_of_order_checks_every_year_it_covers | `tests/year_end.rs` |  |
+| retained_earnings_must_be_usable | `tests/year_end.rs` |  |
+| the_last_period_of_a_year_closes_only_after_the_year_end_close | `tests/year_end.rs` |  |
+| an_early_year_end_close_is_capped_like_postings | `tests/year_end.rs` |  |
+| without_sequential_closing_the_year_end_close_reaches_an_idle_last_month | `tests/year_end.rs` |  |
+| every_run_of_a_year_closes_into_the_same_account | `tests/year_end.rs` |  |
