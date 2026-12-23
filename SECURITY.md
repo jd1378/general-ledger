@@ -1,0 +1,80 @@
+# Security
+
+For a library that keeps books, wrong books are a security problem.
+
+## Report a vulnerability
+
+Please report it privately, not in a public issue: open the repository's Security tab and choose "Report a vulnerability" ([direct link](https://github.com/jd1378/general-ledger/security/advisories/new)). Say which version of the crate and of the database you use, what an attacker needs, what they gain, and how to repeat it. Leave out real ledger data, names and passwords. Please wait for a fixed version before you publish details.
+
+Fixes go into the latest release.
+
+Report privately anything that lets someone:
+
+- read or write another ledger's data through the crate;
+- take a `never_negative` balance below zero with an ordinary posting, or end a hold twice;
+- store an entry that is unbalanced or incomplete, or write into a hard-closed period;
+- change or delete posted rows on PostgreSQL with the application role described below;
+- inject SQL, or make `verify()` pass over damage it should report.
+
+What the next sections call a limit is known: a normal issue is fine.
+
+## What protects the books
+
+| Against | PostgreSQL | SQLite |
+|---|---|---|
+| A bug or a retry in code that uses the crate | the crate's checks | the crate's checks |
+| Another program or a person writing SQL with the application's role | constraints and triggers refuse it | foreign keys and unique keys only; `verify()` finds many changes, not all |
+| Someone with the owner's role, a superuser, or the SQLite file | nothing refuses it; `verify()` finds many changes, not all | the same |
+
+`verify()` finds rows that break a rule, and hard-closed periods whose totals or number of entries changed. It does not find:
+
+- a change that keeps every rule, in a period that is not hard-closed: the same new amount on both sides, for example;
+- a change in a hard-closed period that keeps its totals: texts, documents, actors, dates within the period;
+- an entry deleted with all its transfers from a period that is not hard-closed, unless entries are numbered;
+- a period whose totals and checksum were both rewritten to match. The checksum is a plain hash, not a signature.
+
+If you must be able to prove that nobody with full access changed anything, keep copies of the closed periods' certificates where that person cannot write.
+
+## Two roles on PostgreSQL
+
+Whoever owns a table can switch its triggers off. So let one role own the tables and another one run the application. With the tables in a schema `books`, as a superuser:
+
+```sql
+create role books_owner login;
+create role books_app login;
+create schema books authorization books_owner;
+alter role books_owner set search_path = books;
+alter role books_app set search_path = books, public;
+```
+
+Run `general_ledger::install()` or your migration as `books_owner`, and then:
+
+```sql
+grant usage on schema books to books_app;
+grant select, insert, update on all tables in schema books to books_app;
+grant usage on sequence books.accounting_transfers_id_seq to books_app;
+```
+
+- The application may still call `install()` when it starts: with the tables there, it only looks.
+- UPDATE is needed for row locks. The triggers still refuse to change an entry.
+- Grant no DELETE to the application. `purge_ledger()` needs it, and so does deleting a currency: use a third role for these.
+- Grant no TRUNCATE, REFERENCES or TRIGGER, and no CREATE on the schema. PostgreSQL 14 lets everyone create objects in `public`: if the tables are there, run `revoke create on schema public from public`.
+- Do not let the application set `session_replication_role`, and do not run it as a superuser. Both get around the triggers.
+- For reports, a role with SELECT is enough.
+
+The setting `accounting.purge_ledger`, which `purge_ledger()` uses to get past the triggers, is not a permission: every role that may DELETE can set it. A purge leaves no trace, so write down in your application who ran it.
+
+## On SQLite
+
+Whoever can write to the file can change the books. Give the file to the application's user only. Close periods for good regularly, and consider numbered entries (`Config::numbering_enabled`), so that a deleted entry leaves a gap.
+
+## What your application has to do
+
+- Decide who may post, reverse, close, purge, and see which ledger. The crate takes any ledger it is given.
+- Keep error messages away from end users: they name accounts, documents, parties and amounts.
+- Keep names, e-mail addresses and the like out of descriptions, memos and `meta`. They can be erased only with the whole ledger.
+- Run `verify()` on a schedule and alert on what it finds.
+
+## The code
+
+The crate has no `unsafe` code (`#![forbid(unsafe_code)]`). With the feature `sqlite` it builds the SQLite library, which is written in C. Every value goes to the database as a bound parameter.

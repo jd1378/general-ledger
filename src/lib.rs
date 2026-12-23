@@ -1,4 +1,7 @@
 //! A double-entry accounting core on PostgreSQL and SQLite.
+//!
+//! [`install`] creates the tables. Every operation is a method of [`Accounting`], which has a first example, and an entry
+//! is written as an [`EntryDraft`]. The README has a complete program and explains how to use transactions.
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
@@ -12,6 +15,11 @@ mod db;
 mod domain;
 mod error;
 mod service;
+
+/// Runs the examples of the README as doc tests.
+#[cfg(all(doctest, feature = "postgres", feature = "sqlite"))]
+#[doc = include_str!("../README.md")]
+struct Readme;
 
 // tests/common/ names the crate as an application does.
 #[cfg(test)]
