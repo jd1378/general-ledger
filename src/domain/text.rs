@@ -17,6 +17,11 @@ pub(crate) fn assert_storable(value: &str, what: &str, max: Option<usize>) -> Re
     Ok(())
 }
 
+/// Without the white space PHP's `trim()` takes off, and no other: descriptions are stored trimmed, by both packages alike.
+pub(crate) fn trim(value: &str) -> &str {
+    value.trim_matches([' ', '\t', '\n', '\r', '\0', '\x0b'])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

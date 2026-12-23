@@ -122,3 +122,25 @@ impl Certificate {
         json::hex(&self.0.finalize())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The hash is what PeriodCertificate::of() of the PHP package gives for the same rows.
+    #[test]
+    fn a_certificate_is_that_of_the_php_package() {
+        let row = |account: &str, party: &str, net_amount, base_debit, base_credit| PeriodTotal {
+            account_id: account.into(),
+            currency: "USD".into(),
+            party_key: party.into(),
+            net_amount,
+            base_debit,
+            base_credit,
+        };
+        let mut certificate = Certificate::new(3);
+        certificate.add(&row("a", "user:ü/1", -5, 0, 5));
+        certificate.add(&row("b", "", 5, 5, 0));
+        assert_eq!("282230484ea900a4517ed269883da71c47182f1e19f9b3c44a827b5b48202805", certificate.checksum());
+    }
+}

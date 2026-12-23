@@ -1,7 +1,10 @@
 //! `accounting_currencies`.
 
+use std::collections::HashSet;
+
 use super::{Conn, Row, Val};
-use crate::domain::ledger::Currency;
+use crate::domain::ledger::{Currency, assert_currency_code};
+use crate::domain::resolve::unknown_currency;
 use crate::error::Result;
 
 fn read(row: &Row) -> Result<Currency> {
@@ -18,6 +21,22 @@ pub(crate) async fn find(conn: &mut Conn<'_>, code: &str) -> Result<Option<Curre
         .as_ref()
         .map(read)
         .transpose()
+}
+
+/// The decimals of a defined currency; refuses an unknown one. Not cached: a worker would keep accepting a currency another
+/// process deleted, for one primary-key read per posting.
+pub(crate) async fn decimals(conn: &mut Conn<'_>, code: &str) -> Result<u8> {
+    assert_currency_code(code)?;
+    find(conn, code).await?.map(|currency| currency.decimals).ok_or_else(|| unknown_currency(code))
+}
+
+/// Which of these codes are defined.
+pub(crate) async fn defined(conn: &mut Conn<'_>, codes: &[String]) -> Result<HashSet<String>> {
+    if codes.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let sql = format!("select code from accounting_currencies where {}", conn.any("code", 1));
+    conn.fetch_all(sql, &[Val::Texts(codes)]).await?.iter().map(|row| row.text("code")).collect()
 }
 
 /// Two processes may define a currency at once: the row of the first stays.

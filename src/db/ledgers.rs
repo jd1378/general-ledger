@@ -88,7 +88,23 @@ pub(crate) async fn insert(conn: &mut Conn<'_>, ledger: &Ledger, now: jiff::Time
     Ok(())
 }
 
-/// Writes every column that may change.
+/// Writes the name and the owner only: the settings may be changing in another transaction.
+pub(crate) async fn update_labels(conn: &mut Conn<'_>, ledger: &Ledger, now: jiff::Timestamp) -> Result<()> {
+    conn.execute(
+        "update accounting_ledgers set name = $2, owner_type = $3, owner_id = $4, updated_at = $5 where id = $1",
+        &[
+            Val::Id(&ledger.id),
+            Val::Text(&ledger.name),
+            Val::OptText(ledger.owner.as_ref().map(|o| o.kind.as_str())),
+            Val::OptText(ledger.owner.as_ref().map(|o| o.id.as_str())),
+            Val::Seconds(now),
+        ],
+    )
+    .await?;
+    Ok(())
+}
+
+/// Writes every column that may change. The caller holds the exclusive lock.
 pub(crate) async fn update(conn: &mut Conn<'_>, ledger: &Ledger, now: jiff::Timestamp) -> Result<()> {
     conn.execute(
         "update accounting_ledgers set name = $2, owner_type = $3, owner_id = $4, base_currency = $5, timezone = $6, \

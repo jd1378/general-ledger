@@ -4,6 +4,7 @@
 use std::fmt::Write as _;
 
 use serde_json::Value;
+use sha2::{Digest as _, Sha256};
 
 /// A JSON string: `/` escaped, everything outside ASCII as \uXXXX (UTF-16, lower-case hex).
 pub(crate) fn string(text: &str) -> String {
@@ -85,4 +86,31 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
         let _ = write!(out, "{byte:02x}");
         out
     })
+}
+
+/// SHA-256 over `[head, [parts]]`, the parts in byte order: the order in which lines were written does not count. `head`
+/// is JSON already, and each part becomes a JSON string.
+pub(crate) fn fingerprint(head: &str, mut parts: Vec<String>) -> String {
+    parts.sort_unstable();
+    let parts: Vec<String> = parts.iter().map(|part| string(part)).collect();
+    hex(&Sha256::digest(format!("[{head},[{}]]", parts.join(","))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As PHP 8.4 prints them.
+    #[test]
+    fn json_is_that_of_php() {
+        let ascii: String = (1..0x80_u8).map(char::from).collect();
+        let printed = r##""\u0001\u0002\u0003\u0004\u0005\u0006\u0007\b\t\n\u000b\f\r\u000e\u000f\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001a\u001b\u001c\u001d\u001e\u001f !\"#$%&'()*+,-.\/0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"##.to_owned()
+            + "\x7f\"";
+        assert_eq!(printed, string(&ascii));
+        assert_eq!(r#""\u00e9\/\u0641\u0627\ud83d\ude00\u2028""#, string("é/فا😀\u{2028}"));
+        assert_eq!(
+            r#"{"a":[1,0.1,true,null,{"b":[]},{},-5]}"#,
+            encode(&serde_json::json!({"a": [1, 0.1, true, null, {"b": []}, {}, -5]}))
+        );
+    }
 }
