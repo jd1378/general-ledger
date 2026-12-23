@@ -196,43 +196,43 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | --- | --- | --- |
 | a_single_currency_entry_needs_no_exchange_rows | `tests/multi_currency.rs` |  |
 | an_exchange_goes_through_the_exchange_account | `tests/multi_currency.rs` |  |
-| revaluation_and_a_later_sale_book_the_exchange_result | open |  |
-| revaluation_works_per_party | open |  |
+| revaluation_and_a_later_sale_book_the_exchange_result | `tests/multi_currency.rs` |  |
+| revaluation_works_per_party | `tests/multi_currency.rs` |  |
 | conversion_rounding_of_one_per_line_lands_on_the_exchange_account | `tests/multi_currency.rs` |  |
 | typos_are_refused_not_booked_as_exchange_results | `tests/multi_currency.rs` |  |
 | a_realized_difference_at_settlement_is_explicit | `tests/multi_currency.rs` |  |
 | account_and_currency_rules | `tests/multi_currency.rs` |  |
 | a_revaluable_exchange_account_is_refused | `tests/multi_currency.rs` |  |
-| a_reversed_revaluation_can_be_redone_at_another_rate | open |  |
-| the_year_end_close_moves_value_and_leaves_foreign_units | open |  |
+| a_reversed_revaluation_can_be_redone_at_another_rate | `tests/multi_currency.rs` |  |
+| the_year_end_close_moves_value_and_leaves_foreign_units | `tests/multi_currency.rs` |  |
 | the_exchange_account_code_matches_byte_for_byte | `tests/multi_currency.rs` |  |
 | mixed_currencies_need_an_exchange_account | `tests/multi_currency.rs` |  |
 | a_reversal_of_an_exchange_mirrors_both_amounts | `tests/multi_currency.rs` |  |
 | closed_periods_roll_forward_foreign_and_party_balances | `tests/multi_currency.rs` |  |
-| a_revaluation_cannot_be_backdated_before_a_later_one | open |  |
+| a_revaluation_cannot_be_backdated_before_a_later_one | `tests/multi_currency.rs` |  |
 | sums_past_64_bits_are_refused_not_crashed | `tests/multi_currency.rs` |  |
-| revaluation_uses_a_usable_exchange_account | open |  |
-| revaluation_dates_are_capped_like_postings | open |  |
-| a_reversed_revaluation_no_longer_blocks_earlier_dates | open |  |
+| revaluation_uses_a_usable_exchange_account | `tests/multi_currency.rs` |  |
+| revaluation_dates_are_capped_like_postings | `tests/multi_currency.rs` |  |
+| a_reversed_revaluation_no_longer_blocks_earlier_dates | `tests/multi_currency.rs` |  |
 | base_reads_do_not_add_up_units_of_different_currencies | `tests/multi_currency.rs` |  |
-| revaluation_totals_past_64_bits_are_refused | open |  |
+| revaluation_totals_past_64_bits_are_refused | `tests/multi_currency.rs` |  |
 | an_exchange_result_the_lines_do_not_carry_is_refused | `tests/multi_currency.rs` |  |
 | a_result_in_a_currency_that_does_not_move_says_so | `tests/multi_currency.rs` |  |
-| a_redo_after_reversing_a_revaluation_in_a_soft_closed_month | open |  |
-| an_earlier_revaluation_is_not_reversed_under_a_later_one | open |  |
+| a_redo_after_reversing_a_revaluation_in_a_soft_closed_month | `tests/multi_currency.rs` |  |
+| an_earlier_revaluation_is_not_reversed_under_a_later_one | `tests/multi_currency.rs` |  |
 | the_line_cap_applies_to_each_line_not_each_transfer | `tests/multi_currency.rs` |  |
-| retrying_a_revaluation_reversal_under_a_later_run_returns_the_reversal | open |  |
+| retrying_a_revaluation_reversal_under_a_later_run_returns_the_reversal | `tests/multi_currency.rs` |  |
 | a_declared_exchange_result_must_equal_the_gap_its_lines_carry | `tests/multi_currency.rs` |  |
 | the_exchange_account_is_a_revenue_or_expense_account | `tests/multi_currency.rs` |  |
 | an_exchange_result_in_the_base_currency_is_refused | `tests/multi_currency.rs` |  |
 | a_direct_row_on_the_exchange_account_is_reported | `tests/multi_currency.rs` |  |
-| a_revaluation_is_not_dated_before_a_later_reversal_of_an_earlier_one | open |  |
+| a_revaluation_is_not_dated_before_a_later_reversal_of_an_earlier_one | `tests/multi_currency.rs` |  |
 | a_declared_result_in_an_exchanged_currency_is_carried_exactly | `tests/multi_currency.rs` |  |
 | a_holding_sold_at_its_current_value_instead_of_its_carrying_value_is_reported | `tests/multi_currency.rs` |  |
-| a_later_revaluation_reversed_on_a_later_date_still_blocks_an_earlier_run | open |  |
-| an_earlier_revaluation_is_not_reversed_into_the_days_a_reversed_later_one_stood | open |  |
-| a_revaluation_is_not_dated_after_today | open |  |
-| a_revaluation_target_keeps_the_sign_of_its_units | open |  |
+| a_later_revaluation_reversed_on_a_later_date_still_blocks_an_earlier_run | `tests/multi_currency.rs` |  |
+| an_earlier_revaluation_is_not_reversed_into_the_days_a_reversed_later_one_stood | `tests/multi_currency.rs` |  |
+| a_revaluation_is_not_dated_after_today | `tests/multi_currency.rs` |  |
+| a_revaluation_target_keeps_the_sign_of_its_units | `tests/multi_currency.rs` |  |
 | the_rounding_tolerance_stops_at_one_per_converting_line | `tests/multi_currency.rs` |  |
 | an_exchange_result_takes_a_positive_amount_and_says_which_call_to_use | `tests/multi_currency.rs` |  |
 | balances_lists_every_currency_an_account_holds | `tests/reports.rs` |  |
@@ -275,7 +275,7 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | a_close_committed_while_a_balance_is_read_is_not_lost | `tests/reports.rs` | PostgreSQL only: a second connection closes the period while a lock holds the reader between its two reads |
 | a_reopen_behind_a_hard_close_leaves_no_row | `tests/period_close.rs` |  |
 | reopening_an_idle_month_reopens_the_later_soft_closes | `tests/period_close.rs` |  |
-| no_period_past_a_year_end_closes_before_that_year_is_closed | open |  |
+| no_period_past_a_year_end_closes_before_that_year_is_closed | `tests/period_close.rs` |  |
 | a_detailed_statement_reads_counter_accounts_from_the_whole_entry | `tests/reports.rs` |  |
 | recorded_times_are_utc_instants_whatever_the_app_timezone | `tests/period_close.rs` | The timezone changed is that of the PostgreSQL session; the crate reads no other |
 | a_close_refused_for_an_earlier_month_writes_no_rows | `tests/period_close.rs` |  |
@@ -490,8 +490,8 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | the_allocator_refuses_the_entry_series_too | `tests/sequence.rs` | Through `next_number()`, the only way to take a number |
 | an_unsaved_ledger_has_no_numbers | not ported | A `Ledger` only comes from the database, so there is no unsaved one |
 | a_series_never_contains_the_separator | `tests/sequence.rs` |  |
-| a_fiscal_year_keeps_the_series_it_started_with | open |  |
-| a_fiscal_year_keeps_whether_it_is_numbered | open |  |
+| a_fiscal_year_keeps_the_series_it_started_with | `tests/sequence.rs` |  |
+| a_fiscal_year_keeps_whether_it_is_numbered | `tests/sequence.rs` |  |
 | an_entry_series_too_long_for_the_number_is_refused | `tests/sequence.rs` |  |
 | verify_checks_every_series_entries_were_numbered_in | `tests/sequence.rs` | SQLite only, as in PHP: PostgreSQL refuses the raw writes |
 | a_year_does_not_continue_a_document_counter | `tests/sequence.rs` |  |
