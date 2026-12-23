@@ -9,5 +9,8 @@ compile_error!("general-ledger needs at least one of the features `postgres` and
 mod domain;
 mod error;
 
+pub use domain::allocation::allocate;
+pub use domain::calendar::{JalaliMonthlyCalendar, MonthlyCalendar, PeriodCalendar};
+pub use domain::pairer::{PairedTransfer, ResolvedLine, TransferKind};
 pub use domain::reference::{AsReference, Reference};
 pub use error::{Error, InsufficientBalance, Result};
