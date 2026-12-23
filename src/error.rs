@@ -153,6 +153,12 @@ impl std::error::Error for Error {
 
 impl From<sqlx::Error> for Error {
     fn from(e: sqlx::Error) -> Self {
-        Self::Database(e)
+        match &e {
+            // SQLite stops adding at 64 bits; PostgreSQL answers with a numeric that `ints::from_db` refuses.
+            sqlx::Error::Database(d) if d.message() == "integer overflow" && is_sqlite(d.as_ref()) => {
+                Self::Overflow("Accounting sum does not fit a 64-bit integer.".into())
+            }
+            _ => Self::Database(e),
+        }
     }
 }
