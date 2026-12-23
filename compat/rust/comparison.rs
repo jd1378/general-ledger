@@ -98,7 +98,8 @@ impl Comparison {
                 continue;
             }
             if op["op"] == "verify" && expected != actual {
-                let (expected, actual) = self.without_overflows(expected, actual);
+                let actual = self.without_new_findings(actual);
+                let (expected, actual) = self.without_overflows(expected, &actual);
                 self.walk(&expected, &actual, &at, "", found);
                 continue;
             }
@@ -305,6 +306,23 @@ impl Comparison {
             return Some("a report on a ledger that is gone is refused");
         }
         None
+    }
+
+    /// Damage that only the crate's checks name. PHP reports what else follows from it, or nothing.
+    fn without_new_findings(&mut self, actual: &Value) -> Value {
+        let mut actual = actual.clone();
+        if let Some(breaches) = actual["breaches"].as_array_mut() {
+            let all = breaches.len();
+            breaches.retain(|b| {
+                !b["message"]
+                    .as_str()
+                    .is_some_and(|m| m.contains("is no year-end close but has the document type of one"))
+            });
+            if breaches.len() < all {
+                *self.allowed.entry("an entry that poses as a year-end close is found").or_default() += 1;
+            }
+        }
+        actual
     }
 
     /// On SQLite a check of PHP may fail with the driver's error, or stop unnoticed: the crate reports the overflow.
