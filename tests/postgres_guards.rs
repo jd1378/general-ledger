@@ -1023,9 +1023,10 @@ db_tests! {
     async fn counters_currencies_and_certificates_stay_sane(mut ctx: Ctx) {
         assert_eq!(1, next_invoice(&mut ctx).await);
 
-        // An unused currency can be deleted (a typo); a used one cannot.
+        // An unused currency can be deleted (a typo); a used one cannot. The key's name: since PostgreSQL 18 the message says
+        // that the key's RESTRICT setting is violated, not the key.
         let used = ["delete from accounting_currencies where code = 'USD'".into()];
-        assert_fk_refuses(&mut ctx, &used, "delete a used currency", "violates foreign key constraint").await;
+        assert_fk_refuses(&mut ctx, &used, "delete a used currency", "accounting_ledgers_base_currency_foreign").await;
         assert_eq!(1, ctx.db.exec("delete from accounting_currencies where code = 'EUR'").await);
         if !ctx.is_postgres() {
             return;
