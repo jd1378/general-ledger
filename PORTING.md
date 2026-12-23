@@ -30,6 +30,7 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 
 - Relations and queries of the PHP models. There are calls for the common ones (`journal()`, `transfers()`, `periods()`, `accounts()`, `currencies()`); the rest is SQL on the tables, which are part of what a version promises. That includes the stored totals of a closed period (`accounting_period_balances`).
 - The callback of `revalue()` gets no connection: read the rates before the call.
+- `Allocation::split()` of the PHP package keeps the keys of its array; `allocate()` returns the parts in the order of the weights.
 - The artisan command `accounting:verify`: `examples/verify.rs` prints the same and has the same exit codes, but writes no log.
 
 ## tests/Unit/AllocationTest.php

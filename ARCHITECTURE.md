@@ -89,9 +89,11 @@ A hold is an ordinary entry that moves money to a second account, with the held 
 
 ## Compatibility
 
-The tables, the texts in them and the fingerprints are those of the PHP package `jd1378/laravel-accounting`. `tests/schema.rs` compares the installed schema with a dump of the original. Changing what goes into a fingerprint, or how it is written, would turn every retry of an older entry into a conflict.
+The tables, the texts in them and the fingerprints are those of the PHP package `jd1378/laravel-accounting`. `tests/schema.rs` in the repository compares the installed schema with a dump of the original. Changing what goes into a fingerprint, or how it is written, would turn every retry of an older entry into a conflict.
 
 ## Tests
+
+The published package leaves the tests and `PORTING.md` out; they are in the repository.
 
 - `tests/common/`: a test declared with `db_tests!` runs on both databases, each time in books of its own. SQLite runs in memory.
 - `tests/postgres_guards.rs`: attacks the tables with raw SQL and checks which guard refuses, and races two connections.

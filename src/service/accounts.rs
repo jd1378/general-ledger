@@ -388,8 +388,8 @@ impl Accounting {
         accounts::is_used(&mut conn.into(), &account.id).await
     }
 
-    /// Changes an account and returns it as stored. It waits for postings to the account in flight, and new ones wait for
-    /// it. An account is never deleted: archive it. See [`AccountChange`] for what is fixed when.
+    /// Changes an account and returns it as stored. It waits for postings to the account in flight; once it runs, new ones
+    /// wait for it. An account is never deleted: archive it. See [`AccountChange`] for what is fixed when.
     pub async fn update_account(
         &self,
         conn: impl Into<Conn<'_>>,

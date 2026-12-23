@@ -237,8 +237,8 @@ impl Accounting {
         ledgers::all(&mut conn.into()).await
     }
 
-    /// Changes a ledger and returns it as stored. A change of settings waits for postings in flight, and new ones wait for
-    /// it. See [`LedgerChange`] for what is fixed when.
+    /// Changes a ledger and returns it as stored. A change of settings waits for postings in flight, and
+    /// from then on new ones wait for it. See [`LedgerChange`] for what is fixed when.
     pub async fn update_ledger(
         &self,
         conn: impl Into<Conn<'_>>,
@@ -312,7 +312,7 @@ impl Accounting {
     /// Check your legal retention duty first: books must usually be kept for years, and erasure normally means anonymizing
     /// parties, not deleting the ledger. The crate keeps no trace of a purge: log who ran it, and why, in your application.
     ///
-    /// It waits for postings in flight (and new ones wait for it), and a ledger that no longer exists is refused. One
+    /// It waits for postings in flight (once it runs, new ones wait for it), and a ledger that no longer exists is refused. One
     /// transaction, sized by the ledger's rows. Rows of yours that reference the ledger's rows (foreign keys to entries)
     /// must go first: delete them and call this inside one outer transaction, since a partial purge is refused at commit.
     pub async fn purge_ledger(&self, conn: impl Into<Conn<'_>>, ledger: &Ledger) -> Result<()> {

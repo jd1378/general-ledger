@@ -89,7 +89,7 @@ The oldest supported Rust version is the `rust-version` in `Cargo.toml`.
 
 ### Create the tables
 
-Either call `general_ledger::install(&mut conn)` when your application starts or is deployed. It creates the tables unless they are there, may run from several processes at once, and refuses a schema of which a part is missing. Or copy the script `POSTGRES_SCHEMA` or `SQLITE_SCHEMA` into your own migrations.
+Either call `general_ledger::install(&mut conn)` when your application starts or is deployed. It creates the tables unless they are there, may run from several processes at once, and refuses a schema of which a part is missing or switched off. On PostgreSQL it looks in every schema of the `search_path`. Call it on a connection, or in a transaction with the level READ COMMITTED. Or copy the script `POSTGRES_SCHEMA` or `SQLITE_SCHEMA` into your own migrations.
 
 In production on PostgreSQL, let one role own the tables and another one run the application. The owner of a table can switch its triggers off, so without this the guards stop mistakes but not a bypass. [SECURITY.md](SECURITY.md) has the grants.
 
@@ -124,8 +124,8 @@ async fn try_issue(pool: &PgPool, accounting: &Accounting, ledger: &Ledger, draf
 
 - Open transactions with sqlx's `begin()`, not with a `BEGIN` of your own: sqlx would not know about it, and the call would commit your transaction.
 - When you stop waiting for a call (a timeout around it, `select!`), roll your transaction back. sqlx may have ended it already without an error, and `commit()` would not tell. A timeout around the whole transaction is safe.
-- Keep PostgreSQL's default isolation level, READ COMMITTED. Closing and reopening periods, revaluation, the year-end close, ending a hold, creating a period, purging a ledger and changing the rules of an account or ledger refuse any other. A posting also works under REPEATABLE READ if its period exists already (`prepare_periods()`), but then it fails and has to be retried more often, also after a unique violation (`Error::is_unique_violation()`).
-- Keep transactions short. A close waits for every posting in flight in its ledger, and new ones wait for the close.
+- Keep PostgreSQL's default isolation level, READ COMMITTED. Closing and reopening periods, revaluation, the year-end close, ending a hold, creating a period, purging a ledger, changing the rules of an account or ledger and reversing a revaluation refuse any other. A posting also works under REPEATABLE READ if its period exists already (`prepare_periods()`), but then it fails and has to be retried more often, also after a unique violation (`Error::is_unique_violation()`).
+- Keep transactions short. A close waits for every posting in flight in its ledger. New ones can still get ahead of it while it waits; once it runs, they wait for it. So close at a quiet time.
 
 ## The two databases
 
@@ -178,7 +178,7 @@ println!("{}", year.net_income()?);
 
 The documentation of `Accounting` covers these and the rest: several currencies and revaluation, gapless numbers, fiscal years that start in another month, Persian months or a calendar of your own, and checks of your own for `verify()`.
 
-Run `verify()` every day and alert on what it finds. `examples/verify.rs` is a small program for that, with an exit code per severity.
+Run `verify()` every day and alert on what it finds, but not while a migration changes the tables: on PostgreSQL the migration would wait for it, and postings for the migration. `examples/verify.rs` is a small program for that, with an exit code per severity.
 
 ## What it does not do
 
@@ -186,7 +186,7 @@ Run `verify()` every day and alert on what it finds. `examples/verify.rs` is a s
 - **No conversion and no rates.** It stores what you say an amount is worth.
 - **No opinion on accounting.** It does not choose accounts, compute tax or tell which standard applies.
 - **No documents.** Invoices, payment matching, bank reconciliation, approval steps and accrual schedules belong to your application, on top of `post()`.
-- **No balance sheet report.** The trial balance holds its figures; the layout is yours. Reports do not add up group accounts.
+- **No balance sheet report.** The trial balance holds its figures; the layout is yours. Take the result that is not closed yet from its revenue and expense rows, not from `income_statement()`: that one leaves the year-end close out, so a closed year would count twice. Reports do not add up group accounts.
 - **No personal data, please.** Descriptions and memos cannot be erased except with the whole ledger. Keep names in your own tables and give the ledger a key.
 
 ## Relation to laravel-accounting

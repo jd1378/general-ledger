@@ -283,6 +283,10 @@ impl Accounting {
 
     /// Closes a period for good: certifies what it holds (totals per account, currency and party, entry count, checksum)
     /// and refuses every later write dated inside it. Idempotent: closing a closed period returns it unchanged.
+    ///
+    /// The period must have ended, and with [`Config::sequential_close`](crate::Config::sequential_close) every earlier one
+    /// must be closed. The last period of a fiscal year is refused while the year has revenue or expenses that
+    /// [`post_year_end_close`](Self::post_year_end_close) has not moved.
     pub async fn hard_close_period(
         &self,
         conn: impl Into<Conn<'_>>,

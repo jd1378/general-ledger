@@ -116,6 +116,45 @@ db_tests! {
         assert_refused!(ctx.accounting.trial_balance(&mut ctx.db, &ctx.ledger, None).await, Database, "bogus");
     }
 
+    /// On PostgreSQL its guards refuse each of these writes; on SQLite only this check finds them.
+    async fn rows_that_disagree_with_their_entry_are_found(mut ctx: Ctx) {
+        let entry = ctx.post(&sale("S1", 100, "2026-01-10")).await.unwrap();
+        let reversal = ctx.reverse(&entry, "test").await.unwrap();
+        let of = |id: &str| format!("where entry_id = '{id}'");
+        let (own, mirrored) = (of(&entry.id), of(&reversal.id));
+        let side = "integrity transfers_match_their_accounts: debit side of transfer 1 breaks its account's rules";
+        let other_side = side.replace("debit", "credit");
+        let unmirrored = "integrity reversals_mirror_originals: reversal is not the mirror of its original";
+        let flags = "integrity reversals_mirror_originals: entry has reversal flags that disagree with reverses_entry_id";
+        for (what, damaged, repaired, expected) in [
+            (
+                "the date of a transfer",
+                format!("update accounting_transfers set entry_date = '2026-01-11' {own}"),
+                format!("update accounting_transfers set entry_date = '2026-01-10' {own}"),
+                vec![side, other_side.as_str()],
+            ),
+            (
+                "the kind of a mirrored transfer",
+                format!("update accounting_transfers set kind = 'closing' {mirrored}"),
+                format!("update accounting_transfers set kind = 'normal' {mirrored}"),
+                vec![unmirrored],
+            ),
+            (
+                "a reversal that does not say so",
+                format!("update accounting_entries set is_reversal = false where id = '{}'", reversal.id),
+                format!("update accounting_entries set is_reversal = true where id = '{}'", reversal.id),
+                vec![flags],
+            ),
+        ] {
+            damage(&mut ctx, &damaged).await;
+            let mut found = findings(&mut ctx).await;
+            found.sort_by_key(|f| std::cmp::Reverse(f.clone())); // the order of two sides is the database's
+            assert_eq!(expected, found, "{what}");
+            damage(&mut ctx, &repaired).await;
+            assert_eq!(Vec::<String>::new(), findings(&mut ctx).await, "{what}");
+        }
+    }
+
     /// Not damage: what an application reads that the PHP package gives through its models.
     async fn the_journal_is_read_in_pages(mut ctx: Ctx) {
         for (id, date) in [("S1", "2026-02-10"), ("S2", "2026-01-10"), ("S3", "2026-02-10"), ("S4", "2026-03-01")] {

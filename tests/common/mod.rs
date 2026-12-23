@@ -263,7 +263,7 @@ impl Ctx {
     }
 }
 
-fn chart() -> Vec<ChartAccount> {
+pub fn chart() -> Vec<ChartAccount> {
     use AccountType::*;
     vec![
         ChartAccount::new("1000", "Assets", Asset).group(),
