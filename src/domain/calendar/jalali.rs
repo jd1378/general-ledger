@@ -41,8 +41,7 @@ impl PeriodCalendar for JalaliMonthlyCalendar {
     fn key(&self, date: Date) -> Result<String> {
         let day = date.duration_since(FIRST_DAY).as_hours() / 24;
         if day < 0 {
-            // The PHP package's text, which is one day off: 0622-03-21 is the first day it takes.
-            return Err(Error::InvalidArgument(format!("The Persian calendar starts on 0622-03-22 (got {date}).")));
+            return Err(Error::InvalidArgument(format!("The Persian calendar starts on 0622-03-21 (got {date}).")));
         }
         let year = 1 + (33 * day + 3) / 12_053;
         let of_year = day - year_start(year);

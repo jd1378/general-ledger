@@ -206,3 +206,12 @@ fn malformed_keys_and_years_are_refused() {
     refused("a month past the year 9999", monthly(1).bounds("9999-12").err());
     refused("a year past the year 9999", jalali(1).fiscal_year_bounds("9999").err());
 }
+
+/// Not in the PHP tests, and not the PHP package's text: that one names the day after.
+#[test]
+fn the_persian_calendar_starts_on_the_day_its_refusal_names() {
+    let calendar = JalaliMonthlyCalendar::new(1).unwrap();
+    assert_eq!("0001-01", calendar.key(date(622, 3, 21)).unwrap());
+    let refused = calendar.key(date(622, 3, 20)).unwrap_err().to_string();
+    assert_eq!("The Persian calendar starts on 0622-03-21 (got 0622-03-20).", refused);
+}
