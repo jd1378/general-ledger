@@ -49,8 +49,11 @@ final class Runner
     /** @var array<string, mixed> */
     private array $settings = self::DEFAULTS;
 
-    /** @var array<string, Ledger> as last read: a purged ledger is still named by its model */
+    /** @var array<string, string> what a scenario calls a ledger => its id */
     private array $ledgers = [];
+
+    /** @var array<string, Ledger> by id, as last read: a purged ledger is still named by its model */
+    private static array $models = [];
 
     /** @var array<string, string> what a scenario calls an entry => its id */
     private array $entries = [];
@@ -60,8 +63,9 @@ final class Runner
     {
         $this->accounting = app(Accounting::class);
         $this->names = new Names($state['names'] ?? []);
-        foreach ($state['ledgers'] ?? [] as $alias => $id) {
-            $this->ledgers[$alias] = (new Ledger())->newFromBuilder(['id' => $id]);
+        $this->ledgers = $state['ledgers'] ?? [];
+        foreach (Ledger::query()->whereKey(array_values($this->ledgers))->get() as $ledger) {
+            self::$models[$ledger->id] = $ledger;
         }
         $this->entries = $state['entries'] ?? [];
         $this->configure($state['settings'] ?? []);
@@ -70,7 +74,7 @@ final class Runner
     /** @return array<string, mixed> */
     public function state(): array
     {
-        return ['ledgers' => array_map(fn (Ledger $l) => $l->id, $this->ledgers), 'entries' => $this->entries, 'names' => $this->names->all(), 'settings' => $this->settings];
+        return ['ledgers' => $this->ledgers, 'entries' => $this->entries, 'names' => $this->names->all(), 'settings' => $this->settings];
     }
 
     /** @param  array<string, mixed>  $settings */
@@ -100,13 +104,17 @@ final class Runner
         if (isset($op['at'])) {
             Books::clock($op['at']);
         }
+        WatchedStatement::$wasCutShort = false;
         try {
             $result = $this->{'op'.str_replace('_', '', ucwords($op['op'], '_'))}($op);
         } catch (Skipped $e) {
             $result = ['skipped' => $e->getMessage()];
+        } catch (NeverRead $e) {
+            $result = ['untypable' => $e->getMessage()];
         } catch (Throwable $e) {
             $result = self::error($e);
         }
+        $result += WatchedStatement::$wasCutShort ? ['cut_short' => true] : [];
 
         return $this->names->replace($result);
     }
@@ -163,7 +171,8 @@ final class Runner
             $op['name'], $op['base'], $op['starts_on'], $op['timezone'], Ref::make($op['owner'] ?? null),
             $calendar === null ? null : self::CALENDARS[$calendar] ?? $calendar, $op['fiscal_year_start_month'] ?? null, $op['exchange_account'] ?? null,
         );
-        $this->ledgers[$op['as']] = $ledger;
+        $this->ledgers[$op['as']] = $ledger->id;
+        self::$models[$ledger->id] = $ledger;
         $this->names->set($ledger->id, $op['as']);
 
         return ['ledger' => $op['as']];
@@ -428,7 +437,7 @@ final class Runner
         $breaches = [];
         foreach ($report->breaches as $b) {
             $message = preg_replace_callback('/\btransfer (\d+)\b/', fn ($m) => 'transfer '.($this->names->transfer((int) $m[1]) ?? $m[1]), $b->message);
-            $message = preg_replace('/^check failed: SQLSTATE.*/s', 'check failed: (database)', $message);
+            $message = preg_replace(['/^check failed: SQLSTATE.*\binteger overflow\b.*/s', '/^check failed: SQLSTATE.*/s'], ['check failed: (integer overflow)', 'check failed: (database)'], $message);
             $context = isset($b->context['transfer_id']) ? ['transfer_id' => $this->names->transfer($b->context['transfer_id'])] + $b->context : $b->context;
             $breaches[] = $this->names->replace(['ledger' => $b->ledgerId, 'check' => $b->invariant, 'severity' => $b->severity->value, 'message' => $message, 'context' => $context]);
         }
@@ -449,9 +458,9 @@ final class Runner
 
     private function ledger(array $op): Ledger
     {
-        $known = $this->ledgers[$op['ledger']] ?? throw new Skipped($op['ledger']);
+        $id = $this->ledgers[$op['ledger']] ?? throw new Skipped($op['ledger']);
 
-        return $this->ledgers[$op['ledger']] = Ledger::query()->find($known->id) ?? $known;
+        return self::$models[$id] = Ledger::query()->find($id) ?? self::$models[$id] ?? throw new NeverRead('a ledger that this program never read');
     }
 
     private function draft(array $op): EntryDraft
@@ -519,5 +528,10 @@ final class Runner
 
 /** An operation that names a ledger or entry that an earlier refusal left out. */
 final class Skipped extends RuntimeException
+{
+}
+
+/** A record that another program wrote and removed before this one could read it: there is no model to call with. */
+final class NeverRead extends RuntimeException
 {
 }

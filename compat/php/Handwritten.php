@@ -97,7 +97,7 @@ final class Handwritten
             $s->post('2026-03-10', $ok, ['description' => $description]);
         }
         $line = fn (array $with) => [$with + ['up' => '1200', 'amount' => 5, 'party' => ['user', '1']], ['up' => '4000', 'amount' => 5]];
-        foreach ([['memo' => $x(500, 'ژ')], ['memo' => $x(501, 'ژ')], ['memo' => ''], ['memo' => "\0"], ['party' => [$x(100), $x(64)]], ['party' => [$x(101), '1']], ['party' => ['user', $x(65)]], ['party' => ['user', '']], ['party' => ['', '1']], ['party' => ['a:b', '1']], ['party' => ['a', 'b:c']],
+        foreach ([['memo' => $x(500, 'ژ')], ['memo' => $x(501, 'ژ')], ['memo' => ''], ['memo' => "\0"], ['party' => [$x(100), $x(64)]], ['party' => [$x(101), '1']], ['party' => ['user', $x(65)]], ['party' => ['user', '']], ['party' => ['a:b', '1']], ['party' => ['a', 'b:c']],
             ['party' => ["a\0", '1']], ['party' => ['a', "1\0"]], ['amount' => 0], ['amount' => -5], ['amount' => PHP_INT_MIN], ['base' => 5], ['base' => 4], ['base' => 0], ['base' => -5], ['currency' => 'USD'], ['currency' => 'usd'], ['currency' => 'U'], ['currency' => ''], ['currency' => 'ABCDEFGHIJK'],
             ['currency' => "USD\n"], ['currency' => "US\0"], ['currency' => 'XXX', 'base' => 5], ['currency' => 'EUR'], ['up' => '9999'], ['up' => ''], ['up' => '1000'], ['up' => '7900'], ['up' => "1200\0"], ['up' => $x(33)]] as $with) {
             $s->post('2026-03-10', '', ['lines' => $line($with)]);

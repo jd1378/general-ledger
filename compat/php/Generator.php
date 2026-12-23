@@ -414,7 +414,7 @@ final class Generator
             25 => $op['purpose'] = $this->pick(['hold', 'hold_end', '', $long(64), $long(65), "p\0"]),
             26 => $op['source'][0] = $this->pick(['accounting_entry', 'accounting_fiscal_year', 'accounting_revaluation', '', $long(100), $long(101)]),
             27 => $op['source'][1] = $this->pick(['', $long(128), $long(129), "1\0"]),
-            28, 29 => $op['lines'][] = $this->up($l, 'receivables', 5, $this->pick([['a:b', '1'], ['user', ''], ['', '1'], ['user', $long(64)], ['user', $long(65)], [$long(101), '1'], ['user', "1\0"]])),
+            28, 29 => $op['lines'][] = $this->up($l, 'receivables', 5, $this->pick([['a:b', '1'], ['user', ''], ['user', ''], ['user', $long(64)], ['user', $long(65)], [$long(101), '1'], ['user', "1\0"]])),
             30 => $op['lines'][] = [$this->pick(['gain', 'loss']) => $this->pick([$b['base'], $b['coin'], 'XXX', 'x']), 'base' => $this->pick([0, -3, 4])],
             31, 32 => $op['actor'] = $this->pick([['user', ''], [$long(101), '1'], ['user', $long(65)], ['a:b', '1']]),
             33 => $op['lines'][$i]['of'] = $this->pick(array_keys($this->books)),

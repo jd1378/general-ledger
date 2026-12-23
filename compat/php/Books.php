@@ -9,9 +9,11 @@ use Carbon\CarbonImmutable;
 use Illuminate\Config\Repository;
 use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseServiceProvider;
+use Illuminate\Database\Events\ConnectionEstablished;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Facade;
+use PDO;
 use RuntimeException;
 
 /** The PHP package, booted in a bare Laravel container on one SQLite or PostgreSQL connection. */
@@ -26,7 +28,7 @@ final class Books
     }
 
     /**
-     * @param  string  $database  "sqlite" (in memory), a path of an SQLite file, or "pgsql://user:password@host:port/name"
+     * @param  string  $database  "sqlite" (in memory), a path of an SQLite file, or "postgres://user:password@host:port/name"
      * @param  string|null  $src  read the package's classes from this copy of src/ (coverage.php makes one)
      */
     public static function open(string $package, string $database, ?string $src = null): self
@@ -52,6 +54,10 @@ final class Books
         $app->register(DatabaseServiceProvider::class);
         $app->register(\Jd1378\Accounting\AccountingServiceProvider::class);
         $app->boot();
+        if (! self::isPostgres($database)) {
+            // A new connection for each scenario: see reset().
+            $app['events']->listen(ConnectionEstablished::class, fn (ConnectionEstablished $e) => $e->connection->getPdo()->setAttribute(PDO::ATTR_STATEMENT_CLASS, [WatchedStatement::class]));
+        }
 
         return new self($package, $database);
     }
@@ -68,7 +74,7 @@ final class Books
         if (! str_contains(basename($this->database), 'test')) {
             throw new RuntimeException("Refusing to wipe {$this->database}: its name must contain 'test'.");
         }
-        if (str_starts_with($this->database, 'pgsql:')) {
+        if (self::isPostgres($this->database)) {
             $db = $this->connect();
             if (! self::$migrated) {
                 $db->unprepared('DROP SCHEMA public CASCADE; CREATE SCHEMA public');
@@ -100,6 +106,11 @@ final class Books
         CarbonImmutable::setTestNow($now);
     }
 
+    private static function isPostgres(string $database): bool
+    {
+        return preg_match('/^(pgsql|postgres):/', $database) === 1;
+    }
+
     private function migrate(): void
     {
         foreach (glob($this->package.'/database/migrations/*.php') as $file) {
@@ -111,7 +122,7 @@ final class Books
     /** @return array<string, mixed> */
     private static function connection(string $database): array
     {
-        if (! str_starts_with($database, 'pgsql:')) {
+        if (! self::isPostgres($database)) {
             return ['driver' => 'sqlite', 'database' => $database === 'sqlite' ? ':memory:' : $database, 'prefix' => '', 'foreign_key_constraints' => true];
         }
         $url = parse_url($database);
