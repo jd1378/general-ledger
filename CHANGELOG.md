@@ -21,5 +21,5 @@ First version.
 - Balances, trial balance, income statement, a journal in pages, and account statements that are read as a stream.
 - `verify()` for the books, with checks of your own.
 - Gapless numbers for entries and for your documents.
-- PostgreSQL 14 or newer with triggers that guard the tables, and SQLite with foreign keys.
+- PostgreSQL 15 or newer with triggers that guard the tables, and SQLite with foreign keys.
 - The same tables as the PHP package jd1378/laravel-accounting 1.0.

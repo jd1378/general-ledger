@@ -129,7 +129,7 @@ async fn try_issue(pool: &PgPool, accounting: &Accounting, ledger: &Ledger, draf
 
 ## The two databases
 
-| | PostgreSQL 14 or newer | SQLite |
+| | PostgreSQL 15 or newer | SQLite |
 |---|---|---|
 | All operations, reports and `verify()` | yes | yes |
 | Foreign keys: an entry, its accounts and its period belong to one ledger | yes | yes |

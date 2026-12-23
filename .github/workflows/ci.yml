@@ -58,7 +58,7 @@ jobs:
       fail-fast: false
       matrix:
         # The oldest supported version and the newest.
-        postgres: ['14', '19']
+        postgres: ['15', '19']
     services:
       postgres:
         image: postgres:${{ matrix.postgres }}

@@ -69,7 +69,7 @@ grant usage on sequence books.accounting_transfers_id_seq to books_app;
 - UPDATE is needed for row locks. The triggers still refuse to change an entry.
 - `install()` checks that the tables and guards are there and switched on, not what a guard does: the owner can replace its function.
 - Grant no DELETE to the application. `purge_ledger()` needs it, and so does deleting a currency: use a third role for these. A hard close needs it only when someone wrote rows into the totals of a period that is not closed: then it fails, and the third role can run it.
-- Grant no TRUNCATE, REFERENCES or TRIGGER, and no CREATE on the schema. PostgreSQL 14 lets everyone create objects in `public`: if the tables are there, run `revoke create on schema public from public`.
+- Grant no TRUNCATE, REFERENCES or TRIGGER, and no CREATE on the schema. In a database that was created before PostgreSQL 15, everyone may create objects in `public`, also after an upgrade or a restore: if the tables are there, run `revoke create on schema public from public`.
 - Do not let the application set `session_replication_role`, and do not run it as a superuser. Both get around the triggers.
 - For reports, a role with SELECT is enough.
 
