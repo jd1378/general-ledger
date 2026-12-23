@@ -190,47 +190,47 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 
 | test | in | note |
 | --- | --- | --- |
-| a_single_currency_entry_needs_no_exchange_rows | open |  |
-| an_exchange_goes_through_the_exchange_account | open |  |
+| a_single_currency_entry_needs_no_exchange_rows | `tests/multi_currency.rs` |  |
+| an_exchange_goes_through_the_exchange_account | `tests/multi_currency.rs` |  |
 | revaluation_and_a_later_sale_book_the_exchange_result | open |  |
 | revaluation_works_per_party | open |  |
-| conversion_rounding_of_one_per_line_lands_on_the_exchange_account | open |  |
-| typos_are_refused_not_booked_as_exchange_results | open |  |
-| a_realized_difference_at_settlement_is_explicit | open |  |
-| account_and_currency_rules | open |  |
-| a_revaluable_exchange_account_is_refused | open |  |
+| conversion_rounding_of_one_per_line_lands_on_the_exchange_account | `tests/multi_currency.rs` |  |
+| typos_are_refused_not_booked_as_exchange_results | `tests/multi_currency.rs` |  |
+| a_realized_difference_at_settlement_is_explicit | `tests/multi_currency.rs` |  |
+| account_and_currency_rules | `tests/multi_currency.rs` |  |
+| a_revaluable_exchange_account_is_refused | `tests/multi_currency.rs` |  |
 | a_reversed_revaluation_can_be_redone_at_another_rate | open |  |
 | the_year_end_close_moves_value_and_leaves_foreign_units | open |  |
-| the_exchange_account_code_matches_byte_for_byte | open |  |
-| mixed_currencies_need_an_exchange_account | open |  |
-| a_reversal_of_an_exchange_mirrors_both_amounts | open |  |
-| closed_periods_roll_forward_foreign_and_party_balances | open |  |
+| the_exchange_account_code_matches_byte_for_byte | `tests/multi_currency.rs` |  |
+| mixed_currencies_need_an_exchange_account | `tests/multi_currency.rs` |  |
+| a_reversal_of_an_exchange_mirrors_both_amounts | `tests/multi_currency.rs` |  |
+| closed_periods_roll_forward_foreign_and_party_balances | `tests/multi_currency.rs` |  |
 | a_revaluation_cannot_be_backdated_before_a_later_one | open |  |
-| sums_past_64_bits_are_refused_not_crashed | open |  |
+| sums_past_64_bits_are_refused_not_crashed | `tests/multi_currency.rs` |  |
 | revaluation_uses_a_usable_exchange_account | open |  |
 | revaluation_dates_are_capped_like_postings | open |  |
 | a_reversed_revaluation_no_longer_blocks_earlier_dates | open |  |
-| base_reads_do_not_add_up_units_of_different_currencies | open |  |
+| base_reads_do_not_add_up_units_of_different_currencies | `tests/multi_currency.rs` |  |
 | revaluation_totals_past_64_bits_are_refused | open |  |
-| an_exchange_result_the_lines_do_not_carry_is_refused | open |  |
-| a_result_in_a_currency_that_does_not_move_says_so | open |  |
+| an_exchange_result_the_lines_do_not_carry_is_refused | `tests/multi_currency.rs` |  |
+| a_result_in_a_currency_that_does_not_move_says_so | `tests/multi_currency.rs` |  |
 | a_redo_after_reversing_a_revaluation_in_a_soft_closed_month | open |  |
 | an_earlier_revaluation_is_not_reversed_under_a_later_one | open |  |
-| the_line_cap_applies_to_each_line_not_each_transfer | open |  |
+| the_line_cap_applies_to_each_line_not_each_transfer | `tests/multi_currency.rs` |  |
 | retrying_a_revaluation_reversal_under_a_later_run_returns_the_reversal | open |  |
-| a_declared_exchange_result_must_equal_the_gap_its_lines_carry | open |  |
-| the_exchange_account_is_a_revenue_or_expense_account | open |  |
-| an_exchange_result_in_the_base_currency_is_refused | open |  |
-| a_direct_row_on_the_exchange_account_is_reported | open |  |
+| a_declared_exchange_result_must_equal_the_gap_its_lines_carry | `tests/multi_currency.rs` |  |
+| the_exchange_account_is_a_revenue_or_expense_account | `tests/multi_currency.rs` |  |
+| an_exchange_result_in_the_base_currency_is_refused | `tests/multi_currency.rs` |  |
+| a_direct_row_on_the_exchange_account_is_reported | `tests/multi_currency.rs` |  |
 | a_revaluation_is_not_dated_before_a_later_reversal_of_an_earlier_one | open |  |
-| a_declared_result_in_an_exchanged_currency_is_carried_exactly | open |  |
-| a_holding_sold_at_its_current_value_instead_of_its_carrying_value_is_reported | open |  |
+| a_declared_result_in_an_exchanged_currency_is_carried_exactly | `tests/multi_currency.rs` |  |
+| a_holding_sold_at_its_current_value_instead_of_its_carrying_value_is_reported | `tests/multi_currency.rs` |  |
 | a_later_revaluation_reversed_on_a_later_date_still_blocks_an_earlier_run | open |  |
 | an_earlier_revaluation_is_not_reversed_into_the_days_a_reversed_later_one_stood | open |  |
 | a_revaluation_is_not_dated_after_today | open |  |
 | a_revaluation_target_keeps_the_sign_of_its_units | open |  |
-| the_rounding_tolerance_stops_at_one_per_converting_line | open |  |
-| an_exchange_result_takes_a_positive_amount_and_says_which_call_to_use | open |  |
+| the_rounding_tolerance_stops_at_one_per_converting_line | `tests/multi_currency.rs` |  |
+| an_exchange_result_takes_a_positive_amount_and_says_which_call_to_use | `tests/multi_currency.rs` |  |
 | balances_lists_every_currency_an_account_holds | `tests/reports.rs` |  |
 | balances_reads_every_currency_of_one_party_as_of_a_date | `tests/reports.rs` |  |
 | a_statement_reads_a_fixed_currency_account_in_its_own_units | `tests/reports.rs` |  |
@@ -239,43 +239,43 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 
 | test | in | note |
 | --- | --- | --- |
-| a_hard_close_certifies_the_period | open |  |
-| closing_twice_is_a_no_op | open |  |
-| nothing_posts_into_or_behind_a_closed_period | open |  |
-| close_readiness | open |  |
+| a_hard_close_certifies_the_period | `tests/period_close.rs` |  |
+| closing_twice_is_a_no_op | `tests/period_close.rs` |  |
+| nothing_posts_into_or_behind_a_closed_period | `tests/period_close.rs` |  |
+| close_readiness | `tests/period_close.rs` |  |
 | balances_roll_forward_from_closed_periods_exactly | `tests/reports.rs` |  |
 | roll_forward_is_skipped_over_an_out_of_order_close | `tests/reports.rs` |  |
 | a_statement_shows_one_line_per_entry_with_the_other_side | `tests/reports.rs` |  |
-| a_closed_period_model_is_final | open |  |
-| a_period_model_loaded_before_a_close_cannot_undo_it | open |  |
-| a_period_keeps_its_identity_and_bounds | open |  |
-| no_entry_is_dated_before_the_books_start | open |  |
-| a_month_nobody_posted_in_still_closes_in_order | open |  |
-| prepared_periods_skip_closed_history_and_refuse_a_reversed_range | open |  |
-| a_day_before_the_books_start_is_not_open | open |  |
-| only_an_open_period_can_be_deleted | open |  |
-| a_reopened_period_keeps_its_close_record_and_cannot_be_deleted | open |  |
+| a_closed_period_model_is_final | not ported | A `Period` is a value that nothing writes back; there is no model to update or delete. The PostgreSQL guards cover raw writes |
+| a_period_model_loaded_before_a_close_cannot_undo_it | not ported | A `Period` is a value that nothing writes back; there is no model to update or delete. The PostgreSQL guards cover raw writes |
+| a_period_keeps_its_identity_and_bounds | not ported | A `Period` is a value that nothing writes back; there is no model to update or delete. The PostgreSQL guards cover raw writes |
+| no_entry_is_dated_before_the_books_start | `tests/period_close.rs` |  |
+| a_month_nobody_posted_in_still_closes_in_order | `tests/period_close.rs` |  |
+| prepared_periods_skip_closed_history_and_refuse_a_reversed_range | `tests/period_close.rs` |  |
+| a_day_before_the_books_start_is_not_open | `src/internal_tests.rs` |  |
+| only_an_open_period_can_be_deleted | not ported | A `Period` is a value that nothing writes back; there is no model to update or delete. The PostgreSQL guards cover raw writes |
+| a_reopened_period_keeps_its_close_record_and_cannot_be_deleted | `tests/period_close.rs` | A `Period` has no delete; that a raw one is refused is asserted on PostgreSQL |
 | a_long_statement_pages_by_key_and_can_be_read_twice | `tests/reports.rs` |  |
 | balances_inside_a_closed_period_and_after_an_out_of_order_close | `tests/reports.rs` |  |
-| periods_before_the_books_start_are_not_closed | open |  |
-| a_soft_close_of_a_hard_closed_period_is_refused | open |  |
+| periods_before_the_books_start_are_not_closed | `tests/period_close.rs` |  |
+| a_soft_close_of_a_hard_closed_period_is_refused | `tests/period_close.rs` |  |
 | a_statement_reads_its_opening_when_enumerated | `tests/reports.rs` |  |
 | a_statement_from_the_first_possible_day | `tests/reports.rs` |  |
 | a_statement_balance_past_64_bits_overflows_cleanly | `tests/reports.rs` |  |
 | a_party_statement_rolls_forward_that_party_only | `tests/reports.rs` |  |
 | reads_refuse_an_unsaved_party_and_an_unknown_currency | `tests/reports.rs` | there is no unsaved model; a reference with an empty id is refused in its place |
-| a_reopen_before_the_books_start_is_refused_and_leaves_no_row | open |  |
-| rows_left_before_a_moved_start_do_not_block_closes | open |  |
+| a_reopen_before_the_books_start_is_refused_and_leaves_no_row | `tests/period_close.rs` |  |
+| rows_left_before_a_moved_start_do_not_block_closes | `tests/period_close.rs` | Starts the books earlier than PHP does, so that rows before the moved start exist |
 | a_swapped_date_range_is_refused_not_read_as_empty | `tests/reports.rs` |  |
 | a_statement_credit_of_exactly_2_pow_63_overflows_cleanly | `tests/reports.rs` |  |
 | a_close_committed_while_a_balance_is_read_is_not_lost | `tests/reports.rs` | PostgreSQL only: a second connection closes the period while a lock holds the reader between its two reads |
-| a_reopen_behind_a_hard_close_leaves_no_row | open |  |
-| reopening_an_idle_month_reopens_the_later_soft_closes | open |  |
+| a_reopen_behind_a_hard_close_leaves_no_row | `tests/period_close.rs` |  |
+| reopening_an_idle_month_reopens_the_later_soft_closes | `tests/period_close.rs` |  |
 | no_period_past_a_year_end_closes_before_that_year_is_closed | open |  |
 | a_detailed_statement_reads_counter_accounts_from_the_whole_entry | `tests/reports.rs` |  |
-| recorded_times_are_utc_instants_whatever_the_app_timezone | open |  |
-| a_close_refused_for_an_earlier_month_writes_no_rows | open |  |
-| period_helpers_take_y_m_d_strings | open |  |
+| recorded_times_are_utc_instants_whatever_the_app_timezone | `tests/period_close.rs` | The timezone changed is that of the PostgreSQL session; the crate reads no other |
+| a_close_refused_for_an_earlier_month_writes_no_rows | `tests/period_close.rs` |  |
+| period_helpers_take_y_m_d_strings | `tests/period_close.rs` | With `Date` values; text is not taken |
 
 ## tests/Feature/PostgresGuardsTest.php
 
@@ -417,26 +417,26 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 
 | test | in | note |
 | --- | --- | --- |
-| a_reversal_mirrors_every_transfer_in_the_open_period | open |  |
-| reversing_twice_returns_the_same_reversal | open |  |
-| a_reversal_cannot_be_reversed | open |  |
-| a_reversal_needs_a_reason | open |  |
-| an_archived_account_can_still_be_reversed | open |  |
-| a_reversal_of_a_closed_period_is_dated_today | open |  |
-| today_is_the_ledgers_day_not_utc | open |  |
-| reversal_works_with_an_enforced_morph_map | open |  |
-| an_explicit_reversal_date_is_checked_like_a_posting_date | open |  |
-| a_reason_too_long_for_the_description_is_refused | open |  |
-| a_lowered_line_cap_does_not_block_a_reversal | open |  |
-| a_second_reversal_with_another_date_is_refused | open |  |
-| an_unsaved_entry_is_refused_as_an_invalid_argument | open |  |
-| an_actor_too_long_for_its_columns_is_refused_before_writing | open |  |
-| a_reversal_mirrors_the_stored_entry_not_the_relation_the_caller_loaded | open |  |
-| a_reversal_is_never_dated_before_its_original | open |  |
-| a_raw_reversal_dated_before_its_original_is_reported | open |  |
-| a_reason_that_is_not_utf8_is_an_invalid_argument | open |  |
-| an_entry_of_another_ledger_is_not_reversed_through_this_one | open |  |
-| the_database_refuses_a_reversal_of_another_ledgers_entry | open |  |
+| a_reversal_mirrors_every_transfer_in_the_open_period | `tests/reversal.rs` |  |
+| reversing_twice_returns_the_same_reversal | `tests/reversal.rs` |  |
+| a_reversal_cannot_be_reversed | `tests/reversal.rs` |  |
+| a_reversal_needs_a_reason | `tests/reversal.rs` |  |
+| an_archived_account_can_still_be_reversed | `tests/reversal.rs` |  |
+| a_reversal_of_a_closed_period_is_dated_today | `tests/reversal.rs` |  |
+| today_is_the_ledgers_day_not_utc | `tests/reversal.rs` |  |
+| reversal_works_with_an_enforced_morph_map | `tests/reversal.rs` | There is no morph map; the stored source type is asserted |
+| an_explicit_reversal_date_is_checked_like_a_posting_date | `tests/reversal.rs` | A `Date` cannot hold the two malformed dates; a date before year 1 is tested as well |
+| a_reason_too_long_for_the_description_is_refused | `tests/reversal.rs` |  |
+| a_lowered_line_cap_does_not_block_a_reversal | `tests/reversal.rs` |  |
+| a_second_reversal_with_another_date_is_refused | `tests/reversal.rs` |  |
+| an_unsaved_entry_is_refused_as_an_invalid_argument | not ported | An `Entry` only comes from the database, so there is no unsaved one |
+| an_actor_too_long_for_its_columns_is_refused_before_writing | `tests/reversal.rs` |  |
+| a_reversal_mirrors_the_stored_entry_not_the_relation_the_caller_loaded | `tests/reversal.rs` | An `Entry` holds no transfers; a copy with changed fields is passed |
+| a_reversal_is_never_dated_before_its_original | `tests/reversal.rs` |  |
+| a_raw_reversal_dated_before_its_original_is_reported | `tests/reversal.rs` | SQLite only, as in PHP: PostgreSQL refuses the raw writes |
+| a_reason_that_is_not_utf8_is_an_invalid_argument | not ported | A Rust string is always UTF-8 |
+| an_entry_of_another_ledger_is_not_reversed_through_this_one | `tests/reversal.rs` |  |
+| the_database_refuses_a_reversal_of_another_ledgers_entry | `tests/reversal.rs` |  |
 
 ## tests/Feature/RobustnessTest.php
 
@@ -477,24 +477,24 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 
 | test | in | note |
 | --- | --- | --- |
-| entries_are_not_numbered_by_default | open |  |
-| entry_numbers_restart_each_fiscal_year | open |  |
-| numbers_need_a_transaction | open |  |
-| a_rolled_back_number_is_reused | open |  |
-| gapless_check_handles_like_wildcards_in_the_series | open |  |
-| the_entry_series_is_not_for_documents | open |  |
-| the_allocator_refuses_the_entry_series_too | open |  |
-| an_unsaved_ledger_has_no_numbers | open |  |
-| a_series_never_contains_the_separator | open |  |
+| entries_are_not_numbered_by_default | `tests/sequence.rs` | The case of a published config without the key cannot exist |
+| entry_numbers_restart_each_fiscal_year | `tests/sequence.rs` |  |
+| numbers_need_a_transaction | `tests/sequence.rs` |  |
+| a_rolled_back_number_is_reused | `tests/sequence.rs` |  |
+| gapless_check_handles_like_wildcards_in_the_series | `tests/sequence.rs` |  |
+| the_entry_series_is_not_for_documents | `tests/sequence.rs` |  |
+| the_allocator_refuses_the_entry_series_too | `tests/sequence.rs` | Through `next_number()`, the only way to take a number |
+| an_unsaved_ledger_has_no_numbers | not ported | A `Ledger` only comes from the database, so there is no unsaved one |
+| a_series_never_contains_the_separator | `tests/sequence.rs` |  |
 | a_fiscal_year_keeps_the_series_it_started_with | open |  |
 | a_fiscal_year_keeps_whether_it_is_numbered | open |  |
-| an_entry_series_too_long_for_the_number_is_refused | open |  |
-| verify_checks_every_series_entries_were_numbered_in | open |  |
-| a_year_does_not_continue_a_document_counter | open |  |
-| a_series_that_reads_as_false_numbers_the_whole_year | open |  |
-| a_years_first_posting_takes_the_lock_every_setting_shares | open |  |
-| numbers_swapped_between_two_years_are_reported | open |  |
-| an_entry_deleted_from_the_middle_leaves_a_reported_gap | open |  |
+| an_entry_series_too_long_for_the_number_is_refused | `tests/sequence.rs` |  |
+| verify_checks_every_series_entries_were_numbered_in | `tests/sequence.rs` | SQLite only, as in PHP: PostgreSQL refuses the raw writes |
+| a_year_does_not_continue_a_document_counter | `tests/sequence.rs` |  |
+| a_series_that_reads_as_false_numbers_the_whole_year | `tests/sequence.rs` |  |
+| a_years_first_posting_takes_the_lock_every_setting_shares | `tests/sequence.rs` |  |
+| numbers_swapped_between_two_years_are_reported | `tests/sequence.rs` | SQLite only, as in PHP: PostgreSQL refuses the raw writes |
+| an_entry_deleted_from_the_middle_leaves_a_reported_gap | `tests/sequence.rs` | SQLite only, as in PHP: PostgreSQL refuses the raw writes |
 
 ## tests/Feature/WalletTest.php
 
