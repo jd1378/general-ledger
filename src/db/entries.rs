@@ -208,7 +208,7 @@ pub(crate) struct NewEntry<'a> {
 }
 
 pub(crate) async fn insert(conn: &mut Conn<'_>, entry: &NewEntry<'_>) -> Result<()> {
-    let meta = entry.meta.map(json::encode);
+    let meta = entry.meta.map(json::encode_meta);
     let is_reversal = entry.reverses_entry_id.is_some();
     conn.execute(
         "insert into accounting_entries (id, ledger_id, period_id, number, entry_date, description, source_type, source_id, \

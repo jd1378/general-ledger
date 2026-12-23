@@ -134,7 +134,7 @@ pub(crate) async fn insert_if_missing(conn: &mut Conn<'_>, account: &Account, no
 
 /// Writes every column that may change.
 pub(crate) async fn update(conn: &mut Conn<'_>, account: &Account, now: Timestamp) -> Result<()> {
-    let meta = account.meta.as_ref().map(json::encode);
+    let meta = account.meta.as_ref().map(json::encode_meta);
     conn.execute(
         "update accounting_accounts set name = $2, contra = $3, parent_id = $4, is_postable = $5, parties = $6, \
          fixed_currency = $7, revaluable = $8, never_negative = $9, archived_at = $10, meta = $11, updated_at = $12 \

@@ -55,10 +55,11 @@ pub fn format_number(series: &str, scope: &str, number: i64) -> Result<String> {
     Ok(format!("{series}-{scope}-{number:06}"))
 }
 
-/// `-` separates the parts of a formatted number: in a series it would make ("A-1", "2") and ("A", "1-2") print alike.
+/// `-` separates the parts of a formatted number: in a series it would make ("A-1", "2") and ("A", "1-2") print alike. No
+/// database column takes a NUL byte unharmed.
 pub(super) fn assert_series(series: &str) -> Result<()> {
     if series.is_empty() || series.contains('-') {
         return Err(Error::InvalidArgument(format!("A series is non-empty and has no '-' (got '{series}').")));
     }
-    Ok(())
+    text::assert_storable(series, "A series", None)
 }

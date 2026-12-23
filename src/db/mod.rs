@@ -24,6 +24,7 @@ use sqlx::{PgConnection, Postgres};
 #[cfg(feature = "sqlite")]
 use sqlx::{Sqlite, SqliteConnection};
 
+use crate::domain::json;
 use crate::domain::reference::Reference;
 use crate::error::{Error, Result};
 pub(crate) use value::{Row, Val};
@@ -372,6 +373,6 @@ fn reference(row: &Row, kind: &str, id: &str) -> Result<Option<Reference>> {
 /// The `meta` column, selected as `cast(meta as text) as meta`.
 fn meta(row: &Row) -> Result<Option<serde_json::Value>> {
     row.opt_text("meta")?
-        .map(|text| serde_json::from_str(&text).map_err(|e| Error::Database(sqlx::Error::Decode(e.into()))))
+        .map(|text| json::decode_meta(&text).map_err(|e| Error::Database(sqlx::Error::Decode(e.into()))))
         .transpose()
 }

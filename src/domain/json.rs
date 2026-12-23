@@ -42,11 +42,21 @@ fn push_string(out: &mut String, text: &str) {
     out.push('"');
 }
 
-/// Any value, for the `meta` columns.
-pub(crate) fn encode(value: &Value) -> String {
+/// The text of a `meta` column.
+pub(crate) fn encode_meta(meta: &Value) -> String {
+    // PHP has one kind of array: an empty one is a list.
+    if meta.as_object().is_some_and(serde_json::Map::is_empty) {
+        return "[]".into();
+    }
     let mut out = String::new();
-    push_value(&mut out, value);
+    push_value(&mut out, meta);
     out
+}
+
+/// The `meta` a stored text holds: an empty one is an object again.
+pub(crate) fn decode_meta(text: &str) -> serde_json::Result<Value> {
+    let meta: Value = serde_json::from_str(text)?;
+    Ok(if meta.as_array().is_some_and(Vec::is_empty) { Value::Object(serde_json::Map::new()) } else { meta })
 }
 
 fn push_value(out: &mut String, value: &Value) {
@@ -74,10 +84,24 @@ fn push_value(out: &mut String, value: &Value) {
             }
             out.push('}');
         }
+        Value::Number(number) if number.is_f64() => out.push_str(&float(number.as_f64().unwrap_or_default())),
         Value::Null | Value::Bool(_) | Value::Number(_) => {
             let _ = write!(out, "{value}");
         }
     }
+}
+
+/// The shortest digits that name the number, as both languages find them; PHP leaves out ".0" and writes very small and
+/// very large numbers with an exponent.
+fn float(value: f64) -> String {
+    let scientific = format!("{value:e}");
+    let (digits, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
+    let exponent: i32 = exponent.parse().unwrap_or_default();
+    if (-4..=16).contains(&exponent) {
+        return value.to_string();
+    }
+    let zero = if digits.contains('.') { "" } else { ".0" };
+    format!("{digits}{zero}e{exponent:+}")
 }
 
 /// Lower-case hex, as PHP's `hash()` prints a digest.
@@ -110,7 +134,31 @@ mod tests {
         assert_eq!(r#""\u00e9\/\u0641\u0627\ud83d\ude00\u2028""#, string("é/فا😀\u{2028}"));
         assert_eq!(
             r#"{"a":[1,0.1,true,null,{"b":[]},{},-5]}"#,
-            encode(&serde_json::json!({"a": [1, 0.1, true, null, {"b": []}, {}, -5]}))
+            encode_meta(&serde_json::json!({"a": [1, 0.1, true, null, {"b": []}, {}, -5]}))
         );
+        assert_eq!("[]", encode_meta(&serde_json::json!({})));
+        assert_eq!(serde_json::json!({}), decode_meta("[]").unwrap());
+        assert_eq!(serde_json::json!(["a"]), decode_meta(r#"["a"]"#).unwrap());
+        for (value, printed) in [
+            (1.0, "1"),
+            (-0.0, "-0"),
+            (0.0, "0"),
+            (100.0, "100"),
+            (-2.5, "-2.5"),
+            (0.0001, "0.0001"),
+            (0.00012345, "0.00012345"),
+            (0.00001, "1.0e-5"),
+            (1.5e-7, "1.5e-7"),
+            (1e16, "10000000000000000"),
+            (1e17, "1.0e+17"),
+            (123_456_789_012_345_680.0, "1.2345678901234568e+17"),
+            (-1e100, "-1.0e+100"),
+            (0.1 + 0.2, "0.30000000000000004"),
+            (999_999_999_999_999.9, "999999999999999.9"),
+            (f64::MAX, "1.7976931348623157e+308"),
+            (5e-324, "5.0e-324"),
+        ] {
+            assert_eq!(printed, encode_meta(&serde_json::json!(value)));
+        }
     }
 }
