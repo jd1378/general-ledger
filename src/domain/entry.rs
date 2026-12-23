@@ -10,6 +10,7 @@ use super::reference::Reference;
 pub(crate) const REVERSAL_SOURCE: &str = "accounting_entry";
 /// Source type of a year-end close.
 pub(crate) const FISCAL_YEAR_SOURCE: &str = "accounting_fiscal_year";
+pub(crate) const YEAR_END_PURPOSE: &str = "year_end_close";
 /// Source type of a revaluation.
 pub(crate) const REVALUATION_SOURCE: &str = "accounting_revaluation";
 /// Purpose of placing a hold.

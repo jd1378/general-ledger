@@ -224,7 +224,9 @@ impl Accounting {
         text::assert_storable(&ledger.name, "A ledger name", Some(255))?;
         self.calendar(&ledger)?.key(ledger.starts_on)?; // refuses a start the calendar cannot name
         assert_timezone(&ledger.timezone)?;
-        ledgers::insert(&mut conn, &ledger, self.now()).await?;
+        let mut tx = conn.begin().await?;
+        let inserted = ledgers::insert(&mut tx.conn(), &ledger, self.now()).await;
+        tx.end(inserted).await?;
         ledgers::find(&mut conn, &ledger.id).await?.ok_or_else(|| gone(&ledger.id))
     }
 

@@ -137,7 +137,10 @@ async fn rolled_forward(
     let units = |column: &str| if one_currency { format!("sum({column})") } else { "0".to_owned() };
     let mut totals: BTreeMap<String, Totals> = BTreeMap::new();
 
-    if let Some((_, ids)) = closed {
+    // The totals name a party "type:id". A posting refuses a type with a colon, so there are none for such a party, and
+    // `a:b` with the id `c` must not be answered with those of `a` with the id `b:c`.
+    let ambiguous = matches!(scope.parties, Parties::One(party) if party.kind.contains(':'));
+    if let Some((_, ids)) = closed.filter(|_| !ambiguous) {
         let party_key = match scope.parties {
             Parties::All => None,
             Parties::Without => Some(String::new()),

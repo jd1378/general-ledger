@@ -23,17 +23,27 @@ What the next sections call a limit is known: a normal issue is fine.
 | Against | PostgreSQL | SQLite |
 |---|---|---|
 | A bug or a retry in code that uses the crate | the crate's checks | the crate's checks |
-| Another program or a person writing SQL with the application's role | constraints and triggers refuse it | foreign keys and unique keys only; `verify()` finds many changes, not all |
+| Another program or a person writing SQL with the application's role | constraints and triggers protect posted entries and closed periods, not more (see below) | foreign keys and unique keys only; `verify()` finds many changes, not all |
 | Someone with the owner's role, a superuser, or the SQLite file | nothing refuses it; `verify()` finds many changes, not all | the same |
 
 `verify()` finds rows that break a rule, and hard-closed periods whose totals or number of entries changed. It does not find:
 
 - a change that keeps every rule, in a period that is not hard-closed: the same new amount on both sides, for example;
-- a change in a hard-closed period that keeps its totals: texts, documents, actors, dates within the period. An ordinary entry whose document type is rewritten to that of a year-end close disappears from income statements this way;
-- an entry deleted with all its transfers from a period that is not hard-closed, unless entries are numbered;
+- a change in a hard-closed period that keeps its totals: texts, documents, actors, dates within the period;
+- an entry deleted with all its transfers from a period that is not hard-closed. With numbered entries that leaves a gap, unless it was the last one and the counter was lowered too;
+- a hard close taken back with all its traces, or a hard-closed period deleted with everything in it;
+- the type, code or `contra` flag of an account, the decimals of a currency or the timezone of a ledger rewritten: old reports then read differently;
 - a period whose totals and checksum were both rewritten to match. The checksum is a plain hash, not a signature.
 
 If you must be able to prove that nobody with full access changed anything, keep copies of the closed periods' certificates where that person cannot write.
+
+Someone who writes SQL with the application's role on PostgreSQL cannot change or delete what was posted, but can still do harm:
+
+- add an entry that takes a `never_negative` balance below zero, or one with the document type of a year-end close, which income statements leave out;
+- close a period that lies in the future, and so end all posting in that ledger, or set a number counter to its end. Only the owner of the tables can undo these;
+- write rows into the totals of an open period, so that its hard close fails.
+
+`verify()` reports each of these, a close in the future unless `Config::allow_early_close` is on.
 
 ## Two roles on PostgreSQL
 
@@ -57,6 +67,7 @@ grant usage on sequence books.accounting_transfers_id_seq to books_app;
 
 - The application may still call `install()` when it starts: with the tables there, it only looks.
 - UPDATE is needed for row locks. The triggers still refuse to change an entry.
+- `install()` checks that the tables and guards are there and switched on, not what a guard does: the owner can replace its function.
 - Grant no DELETE to the application. `purge_ledger()` needs it, and so does deleting a currency: use a third role for these. A hard close needs it only when someone wrote rows into the totals of a period that is not closed: then it fails, and the third role can run it.
 - Grant no TRUNCATE, REFERENCES or TRIGGER, and no CREATE on the schema. PostgreSQL 14 lets everyone create objects in `public`: if the tables are there, run `revoke create on schema public from public`.
 - Do not let the application set `session_replication_role`, and do not run it as a superuser. Both get around the triggers.
@@ -66,7 +77,7 @@ The setting `accounting.purge_ledger`, which `purge_ledger()` uses to get past t
 
 ## On SQLite
 
-Whoever can write to the file can change the books. Give the file to the application's user only. Close periods for good regularly, and consider numbered entries (`Config::numbering_enabled`), so that a deleted entry leaves a gap.
+Whoever can write to the file can change the books. Give the file to the application's user only. Close periods for good regularly, and consider numbered entries (`Config::numbering_enabled`), so that an entry deleted from the middle leaves a gap. Do not run SQL of others on the same connection: a temporary table named like one of the crate's takes its place.
 
 ## What your application has to do
 

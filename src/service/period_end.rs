@@ -14,7 +14,7 @@ use crate::db::accounts::{self, Lock};
 use crate::db::{Conn, entries, ledgers, period_end, periods};
 use crate::domain::account::Account;
 use crate::domain::dates;
-use crate::domain::entry::{Entry, FISCAL_YEAR_SOURCE, REVALUATION_SOURCE};
+use crate::domain::entry::{Entry, FISCAL_YEAR_SOURCE, REVALUATION_SOURCE, YEAR_END_PURPOSE};
 use crate::domain::ledger::Ledger;
 use crate::domain::period_end::{
     RETAINED_EARNINGS, assert_takes_year_end, closing_lines, revaluation_lines, run_number, run_purpose,
@@ -215,7 +215,7 @@ impl Accounting {
         let results = period_end::year_results(conn, &ledger.id, start, end).await?;
         let run = SystemEntry {
             source,
-            purpose: "year_end_close".into(),
+            purpose: YEAR_END_PURPOSE.into(),
             date: last_day,
             description: format!("Close fiscal year {fiscal_year}"),
             body: Body::Lines(closing_lines(results, &ledger.base_currency, &retained.code)?),

@@ -243,7 +243,7 @@ impl Accounting {
             BuiltIn::TransfersMatchTheirAccounts => transfers_match_their_accounts(conn, ledger, &mut found).await,
             BuiltIn::EntriesWithinTheirPeriod => self.entries_within_their_period(conn, ledger, &mut found).await,
             BuiltIn::ReversalsMirrorOriginals => reversals_mirror_originals(conn, ledger, &mut found).await,
-            BuiltIn::ClosedPeriodsUnchanged => closed_periods_unchanged(conn, ledger, &mut found).await,
+            BuiltIn::ClosedPeriodsUnchanged => self.closed_periods_unchanged(conn, ledger, &mut found).await,
             BuiltIn::NumbersAreGapless => numbers_are_gapless(conn, ledger, &mut found).await,
             BuiltIn::NeverNegativeBalances => self.never_negative_balances(conn, ledger, &mut found).await,
             BuiltIn::EmptyHoldingsCarryNoValue => empty_holdings_carry_no_value(conn, ledger, &mut found).await,
@@ -323,6 +323,63 @@ impl Accounting {
         Ok(())
     }
 
+    /// A closed period still holds what its close certified: the same entry count and the same totals per account, currency
+    /// and party; and the stored period totals (used to roll balances forward) still match.
+    ///
+    /// An edit that keeps those (a description, source, actor, memo or date inside the period rewritten, a transfer moved
+    /// between entries) is not seen here. A hard close is final: a period that is not closed but still carries its close
+    /// record or certificate rows was un-closed by a bypass, is reported, and is still compared with the certificate it kept.
+    /// Only a bypass (a disabled trigger, raw SQL on SQLite) can break this.
+    ///
+    /// The guards of PostgreSQL accept a raw close of a period that has not ended. It stops every posting before that end, for
+    /// good, so it is reported, unless `Config::allow_early_close` makes such a close an ordinary one.
+    async fn closed_periods_unchanged(
+        &self,
+        conn: &mut Conn<'_>,
+        ledger: &Ledger,
+        found: &mut Findings<'_>,
+    ) -> Result<()> {
+        let today = self.today(ledger)?;
+        for period in checks::periods_with_a_close(conn, &ledger.id).await? {
+            let key = &period.key;
+            let early = !self.config().allow_early_close && period.ends_before.is_some_and(|end| end > today);
+            if early && period.status == PeriodStatus::Closed.as_str() {
+                found.list(Severity::Attention, &[key], "periods closed early", |key| {
+                    let message = format!(
+                        "period {key} is closed for good but has not ended; nothing can be posted up to its end"
+                    );
+                    (message, json!({ "period": key }))
+                });
+            }
+            if period.status != PeriodStatus::Closed.as_str() {
+                let status = &period.status;
+                found.integrity(
+                    format!(
+                        "period {key} is {status} but carries a hard-close record or certificate; a hard close is final"
+                    ),
+                    json!({ "period": key }),
+                );
+                if period.checksum.is_none() {
+                    continue;
+                }
+            }
+            let (entry_count, checksum) = periods::live_certificate(conn, &period.id).await?;
+            if Some(&checksum) != period.checksum.as_ref() || Some(entry_count) != period.entry_count {
+                found.integrity(
+                    format!("closed period {key} changed since its close"),
+                    json!({ "period": key, "certified_entries": period.entry_count, "live_entries": entry_count }),
+                );
+            }
+            if periods::stored_certificate(conn, &period.id, entry_count).await? != checksum {
+                found.integrity(
+                    format!("stored totals of period {key} disagree with its lines"),
+                    json!({ "period": key }),
+                );
+            }
+        }
+        Ok(())
+    }
+
     /// Every `never_negative` balance (per currency and party) that is below zero today, in the ledger's timezone, or on
     /// any later date with rows (a future-dated deposit does not hide a shortfall).
     ///
@@ -379,6 +436,9 @@ async fn entries_are_well_formed(conn: &mut Conn<'_>, ledger: &Ledger, found: &m
     found.list(Severity::Integrity, &malformed, "malformed transfers", |id| {
         (format!("transfer {id} is malformed"), json!({ "transfer_id": id }))
     });
+
+    let false_closes = checks::false_year_end_closes(conn, &ledger.id).await?;
+    found.entries(&false_closes, "is no year-end close but has the document type of one", "false year-end closes");
     Ok(())
 }
 
@@ -460,42 +520,6 @@ async fn reversals_mirror_originals(conn: &mut Conn<'_>, ledger: &Ledger, found:
     }
     if unmatched.len() > Breach::LIST_LIMIT {
         found.breaches.push(Breach::truncated(found.invariant, found.ledger_id, "unmatched reversal rows"));
-    }
-    Ok(())
-}
-
-/// A closed period still holds what its close certified: the same entry count and the same totals per account, currency
-/// and party; and the stored period totals (used to roll balances forward) still match.
-///
-/// An edit that keeps those (a description, source, actor, memo or date inside the period rewritten, a transfer moved
-/// between entries) is not seen here. A hard close is final: a period that is not closed but still carries its close
-/// record or certificate rows was un-closed by a bypass, is reported, and is still compared with the certificate it kept.
-/// Only a bypass (a disabled trigger, raw SQL on SQLite) can break this.
-async fn closed_periods_unchanged(conn: &mut Conn<'_>, ledger: &Ledger, found: &mut Findings<'_>) -> Result<()> {
-    for period in checks::periods_with_a_close(conn, &ledger.id).await? {
-        let key = &period.key;
-        if period.status != PeriodStatus::Closed.as_str() {
-            let status = &period.status;
-            found.integrity(
-                format!(
-                    "period {key} is {status} but carries a hard-close record or certificate; a hard close is final"
-                ),
-                json!({ "period": key }),
-            );
-            if period.checksum.is_none() {
-                continue;
-            }
-        }
-        let (entry_count, checksum) = periods::live_certificate(conn, &period.id).await?;
-        if Some(&checksum) != period.checksum.as_ref() || Some(entry_count) != period.entry_count {
-            found.integrity(
-                format!("closed period {key} changed since its close"),
-                json!({ "period": key, "certified_entries": period.entry_count, "live_entries": entry_count }),
-            );
-        }
-        if periods::stored_certificate(conn, &period.id, entry_count).await? != checksum {
-            found.integrity(format!("stored totals of period {key} disagree with its lines"), json!({ "period": key }));
-        }
     }
     Ok(())
 }

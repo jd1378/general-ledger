@@ -123,7 +123,7 @@ async fn try_issue(pool: &PgPool, accounting: &Accounting, ledger: &Ledger, draf
 ```
 
 - Open transactions with sqlx's `begin()`, not with a `BEGIN` of your own: sqlx would not know about it, and the call would commit your transaction.
-- When you stop waiting for a call (a timeout around it, `select!`), roll your transaction back. sqlx may have ended it already without an error, and `commit()` would not tell. A timeout around the whole transaction is safe.
+- When you stop waiting for a call (a timeout around it, `select!`), roll your transaction back. sqlx may have ended it already without an error, and `commit()` would not tell. That `rollback()` may fail with "savepoint does not exist": nothing is saved then either. The locks stay until the connection is used again or goes back to its pool. A timeout around the whole transaction is safe.
 - Keep PostgreSQL's default isolation level, READ COMMITTED. Closing and reopening periods, revaluation, the year-end close, ending a hold, creating a period, purging a ledger, changing the rules of an account or ledger and reversing a revaluation refuse any other. A posting also works under REPEATABLE READ if its period exists already (`prepare_periods()`), but then it fails and has to be retried more often, also after a unique violation (`Error::is_unique_violation()`).
 - Keep transactions short. A close waits for every posting in flight in its ledger. New ones can still get ahead of it while it waits; once it runs, they wait for it. So close at a quiet time.
 

@@ -104,6 +104,39 @@ db_tests! {
         assert_eq!(vec!["integrity entries_well_formed: entry has 0 of its 1 transfers"], findings(&mut ctx).await);
     }
 
+    async fn an_ordinary_entry_that_poses_as_a_year_end_close_is_found(mut ctx: Ctx) {
+        ctx.post(&sale("S1", 100, "2026-01-10")).await.unwrap();
+        ctx.freeze_at("2027-01-05 10:00:00");
+        ctx.close_year("2026", "3900").await.unwrap().unwrap();
+        assert_eq!([""; 0], findings(&mut ctx).await[..]);
+        let found = "integrity entries_well_formed: entry is no year-end close but has the document type of one";
+        for change in ["source_type = 'accounting_fiscal_year'", "purpose = 'year_end_close', source_id = '2026'"] {
+            damage(&mut ctx, &format!("update accounting_entries set {change} where description = 'Sale S1'")).await;
+            assert_eq!(vec![found], findings(&mut ctx).await, "{change}");
+        }
+    }
+
+    /// PostgreSQL's guards take this raw close. It ends all posting in the ledger.
+    async fn a_period_closed_before_its_end_is_found(mut ctx: Ctx) {
+        ctx.post(&sale("S1", 100, "2026-01-10")).await.unwrap();
+        let other = ctx.other_ledger("Other", "UTC").await;
+        let empty = ctx.accounting.hard_close_period(&mut ctx.db, &other, "2026-01", None).await.unwrap().checksum.unwrap();
+        let columns = "id, ledger_id, key, fiscal_year, starts_on, ends_before";
+        let values = format!("'01period000000000000000001', '{}', '2099-12', '2099', '2099-12-01', '2100-01-01'", ctx.ledger.id);
+        ctx.db.exec(format!("insert into accounting_periods ({columns}) values ({values})")).await;
+        let close = "status = 'closed', closed_at = '2026-03-15 10:00:00', entry_count = 0";
+        ctx.db.exec(format!("update accounting_periods set {close}, checksum = '{empty}' where key = '2099-12'")).await;
+        assert_refused!(ctx.post(&sale("S2", 100, "2026-03-10")).await, PeriodClosed, "inside a closed period");
+        let found = "attention closed_periods_unchanged: period 2099-12 is closed for good but has not ended; nothing can be posted up to its end";
+        assert_eq!(vec![found], findings(&mut ctx).await);
+        // Where periods may be closed early, that is no finding, and neither is it once the period has ended.
+        ctx.accounting.config_mut().allow_early_close = true;
+        assert_eq!([""; 0], findings(&mut ctx).await[..]);
+        ctx.accounting.config_mut().allow_early_close = false;
+        ctx.freeze_at("2100-01-01 10:00:00");
+        assert_eq!([""; 0], findings(&mut ctx).await[..]);
+    }
+
     async fn an_unused_account_of_an_unknown_type_leaves_the_reports(mut ctx: Ctx) {
         ctx.post(&sale("S1", 100, "2026-01-10")).await.unwrap();
         damage(&mut ctx, "update accounting_accounts set type = 'bogus' where code = '5000'").await;

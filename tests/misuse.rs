@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{Ctx, day, db_tests, draft, postgres_tests, sale};
+use common::{Ctx, day, db_tests, draft, postgres_tests, sale, sqlite_tests};
 use general_ledger::*;
 use jiff::civil::Date;
 
@@ -201,6 +201,57 @@ db_tests! {
         };
         ctx.accounting.revalue(&mut ctx.db, &ctx.ledger, day("2026-03-12"), rate, None).await.unwrap();
         assert_eq!(216_000_000_000_000_000, ctx.bal("1160").await);
+    }
+}
+
+db_tests! {
+    async fn a_refused_delete_of_a_currency_leaves_the_callers_transaction(mut ctx: Ctx) {
+        ctx.db.exec("create table docs (id int)").await;
+        let mut tx = ctx.db.begin().await;
+        tx.exec("insert into docs values (1)").await;
+        let refused = ctx.accounting.delete_currency(&mut tx, "USD").await;
+        assert!(matches!(refused, Err(Error::Database(_))), "{refused:?}");
+        tx.exec("insert into docs values (2)").await;
+        tx.commit().await.unwrap();
+        assert_eq!(2, ctx.count("docs").await);
+    }
+
+    // A closed period keeps its totals under "type:id".
+    async fn a_party_with_a_colon_in_its_type_has_no_balance(mut ctx: Ctx) {
+        let (real, odd) = (Reference::new("customer", "eu:7"), Reference::new("customer:eu", "7"));
+        let invoice = draft("inv", "1", "issue", "2026-01-10", "Invoice")
+            .increase(Line::new("1200", 100).party(&real))
+            .unwrap()
+            .increase(("4000", 100))
+            .unwrap();
+        ctx.post(&invoice).await.unwrap();
+        assert_eq!((100, 0), (ctx.bal_of("1200", &real).await, ctx.bal_of("1200", &odd).await));
+        ctx.hard_close("2026-01").await.unwrap();
+        assert_eq!((100, 0), (ctx.bal_of("1200", &real).await, ctx.bal_of("1200", &odd).await));
+    }
+}
+
+sqlite_tests! {
+    async fn an_entry_is_not_saved_when_sqlite_rolled_its_transaction_back(mut ctx: Ctx) {
+        ctx.db.exec("create table docs (id integer primary key)").await;
+        ctx.db.exec("insert into docs values (1)").await;
+        let mut tx = ctx.db.begin().await;
+        tx.exec("insert into docs values (2)").await;
+        assert!(tx.try_exec("insert or rollback into docs values (1)").await.is_err());
+        let posted = ctx.accounting.post(&mut tx, &ctx.ledger, &sale("S1", 100, "2026-01-10")).await;
+        assert!(matches!(posted, Err(Error::Configuration(_))), "{posted:?}");
+        assert!(tx.commit().await.is_err());
+        assert_eq!((1, 0), (ctx.count("docs").await, ctx.entry_count().await));
+        // The connection is as good as new.
+        ctx.post(&sale("S1", 100, "2026-01-10")).await.unwrap();
+        assert_eq!(1, ctx.entry_count().await);
+    }
+
+    async fn a_used_currency_is_not_deleted_without_foreign_keys(mut ctx: Ctx) {
+        ctx.db.exec("pragma foreign_keys = off").await;
+        let refused = ctx.accounting.delete_currency(&mut ctx.db, "USD").await;
+        assert!(matches!(refused, Err(Error::Configuration(_))), "{refused:?}");
+        assert!(ctx.accounting.currency(&mut ctx.db, "USD").await.unwrap().is_some());
     }
 }
 

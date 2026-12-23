@@ -295,7 +295,9 @@ impl Comparison {
             }
             v => *v == 0 || v.as_array().is_some_and(Vec::is_empty),
         };
+        let reports = ["trial_balance", "income_statement", "balance", "balances", "base_balance", "statement"];
         if php_answered
+            && reports.iter().any(|report| op["op"] == *report)
             && actual["error"] == "LedgerNotFound"
             && says(actual, "message", "is not in this database")
             && empty(expected)

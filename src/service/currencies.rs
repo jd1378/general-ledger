@@ -27,7 +27,9 @@ impl Accounting {
             Some(currency) => currency,
             None => {
                 let new = Currency { code: code.into(), decimals, name: name.map(Into::into) };
-                currencies::insert_if_missing(&mut conn, &new).await?;
+                let mut tx = conn.begin().await?;
+                let inserted = currencies::insert_if_missing(&mut tx.conn(), &new).await;
+                tx.end(inserted).await?;
                 currencies::find(&mut conn, code).await?.ok_or_else(|| unknown_currency(code))?
             }
         };
@@ -58,7 +60,9 @@ impl Accounting {
         if let Some(name) = name {
             text::assert_storable(name, "A currency name", Some(255))?;
         }
-        currencies::rename(&mut conn, code, name).await?;
+        let mut tx = conn.begin().await?;
+        let renamed = currencies::rename(&mut tx.conn(), code, name).await;
+        tx.end(renamed).await?;
         currencies::find(&mut conn, code).await?.ok_or_else(|| unknown_currency(code))
     }
 
@@ -66,6 +70,11 @@ impl Accounting {
     /// refuses. Returns whether it was there.
     pub async fn delete_currency(&self, conn: impl Into<Conn<'_>>, code: &str) -> Result<bool> {
         assert_currency_code(code)?;
-        Ok(currencies::delete(&mut conn.into(), code).await? > 0)
+        let mut conn = conn.into();
+        // Only a foreign key knows whether something uses it.
+        conn.assert_foreign_keys().await?;
+        let mut tx = conn.begin().await?;
+        let deleted = currencies::delete(&mut tx.conn(), code).await;
+        Ok(tx.end(deleted).await? > 0)
     }
 }

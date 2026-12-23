@@ -10,7 +10,7 @@ use sqlx::Connection as _;
 
 use super::{Conn, Row, Tx, Val};
 use crate::domain::breach::Breach;
-use crate::domain::entry::{FISCAL_YEAR_SOURCE, HOLD_END_PURPOSE, HOLD_PURPOSE};
+use crate::domain::entry::{FISCAL_YEAR_SOURCE, HOLD_END_PURPOSE, HOLD_PURPOSE, YEAR_END_PURPOSE};
 use crate::domain::pairer::TransferKind;
 use crate::error::Result;
 
@@ -219,6 +219,16 @@ pub(crate) async fn entries_outside_their_period(conn: &mut Conn<'_>, ledger_id:
     let sql = format!(
         "select e.id from accounting_entries e join accounting_periods p on p.id = e.period_id where e.ledger_id = $1
            and (p.ledger_id <> e.ledger_id or e.entry_date < p.starts_on or e.entry_date >= p.ends_before) limit {LIMIT}"
+    );
+    ids(conn, sql, &[Val::Id(ledger_id)]).await
+}
+
+/// Entries under the document type of a year-end close that are none. Income statements leave that type out. (A later run
+/// for the same year has the purpose `year_end_close:2`, and so on.)
+pub(crate) async fn false_year_end_closes(conn: &mut Conn<'_>, ledger_id: &str) -> Result<Vec<String>> {
+    let sql = format!(
+        "select id from accounting_entries where ledger_id = $1 and source_type = '{FISCAL_YEAR_SOURCE}'
+           and (purpose not like '{YEAR_END_PURPOSE}%' or substr(source_id, 1, 27) <> ledger_id || ':') limit {LIMIT}"
     );
     ids(conn, sql, &[Val::Id(ledger_id)]).await
 }

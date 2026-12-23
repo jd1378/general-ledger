@@ -41,8 +41,10 @@ pub(crate) use value::{Row, Val};
 ///
 /// **Roll your transaction back when you stop waiting for a call** (a timeout, `select!`), as you would after an error of
 /// the connection. A call that is dropped at the wrong moment ends your transaction without an error (seen with sqlx
-/// 0.9.1): what you did before it is gone, and what you do after it is saved at once, whatever `commit()` answers. A
-/// timeout around the whole transaction is safe.
+/// 0.9.1): what you did before it is gone, and what you do after it is saved at once, whatever `commit()` answers. The
+/// `rollback()` may itself fail with "savepoint does not exist"; nothing is saved then either. On a connection without a
+/// transaction of yours, the next statement may fail once in the same way. Until the connection is used again or goes back
+/// to its pool, the locks of the call stay. A timeout around the whole transaction is safe.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Conn<'c> {
@@ -196,6 +198,18 @@ impl Conn<'_> {
             // savepoint would fail too, but sqlx 0.9.1 then rolls back twice: the caller's transaction ends without an
             // error, and what follows is committed one by one.
             self.execute("select 1", &[]).await?;
+        }
+        #[cfg(feature = "sqlite")]
+        if let Self::Sqlite(c) = self
+            && c.is_in_transaction()
+            && sqlx::raw_sql("begin").execute(&mut **c).await.is_ok()
+        {
+            // Inside a transaction SQLite refuses this. It did not, so a failed statement of the caller had ended theirs
+            // (`insert or rollback`, a full disk): the savepoint would be a transaction of its own, and committed.
+            sqlx::raw_sql("rollback").execute(&mut **c).await?;
+            return Err(Error::Configuration(
+                "SQLite has rolled your transaction back after an earlier error; start it again.".into(),
+            ));
         }
         Ok(match self {
             #[cfg(feature = "postgres")]
