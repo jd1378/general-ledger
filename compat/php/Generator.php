@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Compat;
 
+use Brick\Math\BigInteger;
+use Brick\Math\RoundingMode;
 use Carbon\CarbonImmutable;
 use Jd1378\Accounting\Models\Ledger;
 use Jd1378\Accounting\Models\Period;
@@ -279,7 +281,7 @@ final class Generator
             'coin_out' => (function () use ($l, $coin) {
                 [$party, $held, $carried] = $this->holder($l, 'foreign_users', $coin);
                 $n = $this->share($held);
-                $value = $held > 0 && $n <= $held ? intdiv(abs($carried) * $n, $held) : $this->value($l, $coin, $n);
+                $value = $held > 0 && $n <= $held ? self::part($carried, $n, $held) : $this->value($l, $coin, $n);
                 $paid = $this->pick([$value, $this->value($l, $coin, $n)]);
 
                 return [$this->down($l, 'foreign_users', $n, $party, $coin, $value), $this->down($l, 'wallet', $n, null, $coin, $paid), ...$this->result($coin, $value - $paid)];
@@ -288,7 +290,7 @@ final class Generator
             'sell' => (function () use ($l, $coin) {
                 [$held, $carried] = $this->holding($l, 'wallet', null, $coin);
                 $n = $this->share($held);
-                $out = $held > 0 && $n <= $held ? intdiv(abs($carried) * $n, $held) : $this->value($l, $coin, $n);
+                $out = $held > 0 && $n <= $held ? self::part($carried, $n, $held) : $this->value($l, $coin, $n);
                 $in = max(1, $this->value($l, $coin, $n));
 
                 return [$this->down($l, 'wallet', $n, null, $coin, $out), $this->up($l, 'cash', $in), ...$this->result($coin, $in - $out)];
@@ -358,7 +360,7 @@ final class Generator
         $value = max(3, $this->value($l, $coin, $total));
         $lines = [$this->up($l, 'wallet', $total, null, $coin, $value)];
         foreach ($weights as $i => $w) {
-            $lines[] = $this->up($l, 'foreign_users', $w, ['user', (string) $i], $coin, intdiv($value * $w, $total) + $this->pick([0, 0, 0, 1]));
+            $lines[] = $this->up($l, 'foreign_users', $w, ['user', (string) $i], $coin, self::part($value, $w, $total) + $this->pick([0, 0, 0, 1]));
         }
 
         return $lines;
@@ -501,7 +503,7 @@ final class Generator
             $n = $this->share($held);
             $op = ['op' => 'hold_place', 'ledger' => $l, 'as' => 'e'.++$this->serial, 'source' => ['withdrawal', (string) $this->serial], 'from' => $b['codes'][$foreign ? 'foreign_users' : 'users'],
                 'held_in' => $b['codes'][$foreign ? 'foreign_held' : 'held'], 'amount' => $n, 'party' => $party]
-                + ($foreign ? ['currency' => $currency, 'base' => $held > 0 && $n <= $held ? intdiv(abs($carried) * $n, $held) : $this->value($l, $currency, $n)] : [])
+                + ($foreign ? ['currency' => $currency, 'base' => $held > 0 && $n <= $held ? self::part($carried, $n, $held) : $this->value($l, $currency, $n)] : [])
                 + ($this->chance(20) ? ['description' => $this->text()] : []) + ($this->chance(20) ? ['actor' => $this->party()] : []);
 
             return ! $this->chance(15) ? $op : match ($this->int(0, 8)) {
@@ -699,7 +701,7 @@ final class Generator
     {
         [$n, $d] = $this->books[$l]['rates'][$currency];
 
-        return intdiv($units * $n, $d);
+        return self::part($units, $n, $d);
     }
 
     /** @return array{0: int, 1: int} units and base value now, in the account's natural sign */
@@ -826,5 +828,11 @@ final class Generator
                 return (string) $key;
             }
         }
+    }
+
+    /** |$value| * $n / $of, which may not fit 64 bits on the way. */
+    private static function part(int $value, int $n, int $of): int
+    {
+        return BigInteger::of($value)->abs()->multipliedBy($n)->dividedBy($of, RoundingMode::Down)->toInt();
     }
 }
