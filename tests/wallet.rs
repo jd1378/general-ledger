@@ -3,6 +3,7 @@
 mod common;
 
 use common::race::{after_waiting, rival};
+use common::sql_log::after_first;
 use common::{Ctx, assert_refused, day, db_tests, draft, postgres_tests, utc};
 use general_ledger::{
     AccountChange, AccountType, Accounting, Balance, ChartAccount, Config, Entry, EntryDraft, Error, HoldStatus,
@@ -917,6 +918,30 @@ postgres_tests! {
         assert_eq!((60_000_000, 0), units(&mut ctx).await);
         assert_eq!(5, ctx.entry_count().await);
         assert_eq!(Vec::<String>::new(), ctx.breaches().await);
+    }
+
+    /// Without that lock the other outcome could end the hold between this one's reads, which would then find no money under
+    /// the document and blame a stray posting.
+    async fn an_outcome_locks_the_placement_before_it_reads_the_balance(books: Wallets) {
+        let mut ctx = books.0;
+        ctx.post(&deposit("1", "2026-03-10", 100_000_000)).await.unwrap();
+        let withdrawal = document("WD-1");
+        place(&mut ctx, &withdrawal, &hold(70_000_000, 7_000)).await.unwrap();
+
+        let (mut other, accounting, ledger) = (ctx.db.connect().await, ctx.accounting.clone(), ctx.ledger.clone());
+        other.exec("set lock_timeout = '300ms'").await;
+        let settle = async move {
+            let holds = accounting.holds(&ledger);
+            holds.settle(&mut other, &document("WD-1"), "1150", Some(7_000), None, None).await
+        };
+        let holds = ctx.accounting.holds(&ctx.ledger);
+        let release = holds.release(&mut ctx.db, &withdrawal, None, None);
+        // Right after the release has read the placement.
+        let (released, settled) = after_first("accounting_entries", settle, release).await;
+
+        assert!(settled.unwrap_err().to_string().contains("lock timeout"));
+        assert!(released.unwrap().was_recently_created);
+        assert_eq!((100_000_000, 0), units(&mut ctx).await);
     }
 
     async fn the_same_outcome_twice_at_once_is_one_entry(books: Wallets) {
