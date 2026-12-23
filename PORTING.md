@@ -61,43 +61,43 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 
 | test | in | note |
 | --- | --- | --- |
-| overdraft_by_exactly_one_unit_is_refused | open |  |
-| a_later_decrease_in_another_currency_does_not_block_a_withdrawal | open |  |
+| overdraft_by_exactly_one_unit_is_refused | `tests/boundaries.rs` |  |
+| a_later_decrease_in_another_currency_does_not_block_a_withdrawal | `tests/boundaries.rs` |  |
 | entries_on_the_first_day_after_a_hard_close_count_in_balances | `tests/reports.rs` |  |
 | a_statement_includes_its_last_day | `tests/reports.rs` |  |
-| a_close_waits_for_the_period_to_end | open |  |
-| a_soft_close_waits_for_the_period_to_end | open |  |
-| the_day_after_a_soft_close_takes_ordinary_entries | open |  |
-| an_adjusting_entry_never_enters_a_hard_closed_period | open |  |
-| reopening_a_period_leaves_earlier_soft_closes_alone | open |  |
-| a_raw_close_with_a_forged_certificate_is_refused | open |  |
-| raw_entries_outside_their_period_are_refused | open |  |
-| retrying_a_key_with_the_opposite_direction_is_a_conflict | open |  |
-| retrying_a_key_for_another_party_is_a_conflict | open |  |
-| retrying_a_key_with_another_base_amount_is_a_conflict | open |  |
+| a_close_waits_for_the_period_to_end | `tests/boundaries.rs` |  |
+| a_soft_close_waits_for_the_period_to_end | `tests/boundaries.rs` |  |
+| the_day_after_a_soft_close_takes_ordinary_entries | `tests/boundaries.rs` |  |
+| an_adjusting_entry_never_enters_a_hard_closed_period | `tests/boundaries.rs` |  |
+| reopening_a_period_leaves_earlier_soft_closes_alone | `tests/boundaries.rs` |  |
+| a_raw_close_with_a_forged_certificate_is_refused | `tests/boundaries.rs` | PostgreSQL only, as in PHP; also shows that the true certificate passes |
+| raw_entries_outside_their_period_are_refused | `tests/boundaries.rs` | PostgreSQL only, as in PHP. The books start a month earlier: in the PHP test, the guard of the books start refuses the day before the period |
+| retrying_a_key_with_the_opposite_direction_is_a_conflict | `tests/boundaries.rs` |  |
+| retrying_a_key_for_another_party_is_a_conflict | `tests/boundaries.rs` |  |
+| retrying_a_key_with_another_base_amount_is_a_conflict | `tests/boundaries.rs` |  |
 | the_checker_finds_each_planted_breach | `tests/reports.rs` | SQLite only, as in PHP |
 | the_checker_finds_a_balance_one_unit_below_zero | `tests/reports.rs` | SQLite only, as in PHP |
 | the_checker_finds_a_tampered_closed_period | `tests/reports.rs` | SQLite only, as in PHP |
 | the_checker_finds_a_contra_balance_below_zero | `tests/reports.rs` | SQLite only, as in PHP |
-| an_account_does_not_go_both_up_and_down_in_one_entry | open |  |
-| the_first_day_after_a_hard_close_takes_entries_and_the_last_day_before_does_not | open |  |
-| a_period_closes_on_the_day_after_it_ends | open |  |
-| periods_soft_close_in_order_and_record_their_reopening | open |  |
-| a_missing_period_behind_a_hard_close_does_not_reopen | open |  |
-| a_year_with_only_expenses_is_closed_before_its_last_period | open |  |
-| an_unchanged_rerun_after_ten_runs_returns_the_tenth | open |  |
+| an_account_does_not_go_both_up_and_down_in_one_entry | `tests/boundaries.rs` |  |
+| the_first_day_after_a_hard_close_takes_entries_and_the_last_day_before_does_not | `tests/boundaries.rs` |  |
+| a_period_closes_on_the_day_after_it_ends | `tests/boundaries.rs` |  |
+| periods_soft_close_in_order_and_record_their_reopening | `tests/boundaries.rs` |  |
+| a_missing_period_behind_a_hard_close_does_not_reopen | `tests/boundaries.rs` |  |
+| a_year_with_only_expenses_is_closed_before_its_last_period | open | needs the year-end close |
+| an_unchanged_rerun_after_ten_runs_returns_the_tenth | open | needs the year-end close |
 | the_checker_finds_each_breach_at_its_edge | `tests/reports.rs` | SQLite only, as in PHP |
 
 ## tests/Feature/CurrencyTest.php
 
 | test | in | note |
 | --- | --- | --- |
-| a_definition_is_idempotent_and_never_changes | open |  |
-| an_unused_currency_can_be_deleted_and_a_used_one_cannot | open |  |
-| codes_and_decimals_are_checked | open |  |
-| a_definition_that_rolls_back_is_forgotten | open |  |
-| a_currency_name_longer_than_its_column_is_refused | open |  |
-| a_draft_refuses_a_currency_code_that_is_not_upper_case | open |  |
+| a_definition_is_idempotent_and_never_changes | `tests/currency.rs` |  |
+| an_unused_currency_can_be_deleted_and_a_used_one_cannot | `tests/currency.rs` |  |
+| codes_and_decimals_are_checked | `tests/currency.rs` | negative decimals cannot be written: they are a `u8` |
+| a_definition_that_rolls_back_is_forgotten | `tests/currency.rs` | the crate keeps no currency in memory; the test pins it |
+| a_currency_name_longer_than_its_column_is_refused | `tests/currency.rs` |  |
+| a_draft_refuses_a_currency_code_that_is_not_upper_case | `tests/currency.rs` |  |
 
 ## tests/Feature/FiscalYearTest.php
 
@@ -109,24 +109,24 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 
 | test | in | note |
 | --- | --- | --- |
-| a_retry_returns_the_entry_already_written | open |  |
-| reworded_text_reordered_lines_or_another_day_is_still_a_retry | open |  |
-| same_key_with_different_lines_is_refused | open |  |
-| an_explicit_base_amount_equal_to_the_amount_is_the_same_line | open |  |
-| one_document_can_have_several_purposes | open |  |
-| an_unsaved_source_is_refused | open |  |
-| a_fresh_post_says_it_was_just_written | open |  |
-| a_retry_as_an_adjusting_entry_is_a_conflict | open |  |
-| package_source_types_are_reserved | open |  |
-| keys_are_checked_against_their_columns | open |  |
-| a_field_cannot_imitate_another_line_in_the_fingerprint | open |  |
-| an_actor_must_be_saved | open |  |
-| a_retry_by_another_actor_is_a_retry_and_keeps_the_first_actor | open |  |
-| text_that_is_not_utf8_is_refused_before_fingerprinting | open |  |
-| ledger_chart_and_currency_text_that_is_not_utf8_is_refused | open |  |
-| a_system_entry_replayed_with_another_kind_is_a_conflict | open |  |
-| application_code_cannot_post_a_system_entry | open |  |
-| an_account_model_of_another_ledger_is_refused | open |  |
+| a_retry_returns_the_entry_already_written | `tests/idempotency.rs` |  |
+| reworded_text_reordered_lines_or_another_day_is_still_a_retry | `tests/idempotency.rs` |  |
+| same_key_with_different_lines_is_refused | `tests/idempotency.rs` |  |
+| an_explicit_base_amount_equal_to_the_amount_is_the_same_line | `tests/idempotency.rs` |  |
+| one_document_can_have_several_purposes | `tests/idempotency.rs` |  |
+| an_unsaved_source_is_refused | `tests/idempotency.rs` | there is no unsaved model; a reference with an empty id is refused in its place |
+| a_fresh_post_says_it_was_just_written | `tests/idempotency.rs` |  |
+| a_retry_as_an_adjusting_entry_is_a_conflict | `tests/idempotency.rs` |  |
+| package_source_types_are_reserved | `tests/idempotency.rs` |  |
+| keys_are_checked_against_their_columns | `tests/idempotency.rs` |  |
+| a_field_cannot_imitate_another_line_in_the_fingerprint | `src/domain/draft.rs` |  |
+| an_actor_must_be_saved | `tests/idempotency.rs` | there is no unsaved model; a reference with an empty id is refused in its place |
+| a_retry_by_another_actor_is_a_retry_and_keeps_the_first_actor | `tests/idempotency.rs` |  |
+| text_that_is_not_utf8_is_refused_before_fingerprinting | not ported | a Rust string is always valid UTF-8 |
+| ledger_chart_and_currency_text_that_is_not_utf8_is_refused | not ported | a Rust string is always valid UTF-8 |
+| a_system_entry_replayed_with_another_kind_is_a_conflict | `src/internal_tests.rs` |  |
+| application_code_cannot_post_a_system_entry | not ported | `post_system` is private to the crate: a call from outside does not compile |
+| an_account_model_of_another_ledger_is_refused | `tests/idempotency.rs` |  |
 
 ## tests/Feature/ImmutabilityTest.php
 
@@ -145,11 +145,11 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 
 | test | in | note |
 | --- | --- | --- |
-| a_nul_byte_is_refused_wherever_text_is_stored_or_looked_up | open |  |
-| an_amount_that_is_not_an_int_is_refused_not_cast | open |  |
-| a_party_loaded_without_its_key_is_refused | open |  |
-| malformed_keys_and_chart_rows_are_named_not_raw_errors | open |  |
-| every_index_name_fits_mysql | open |  |
+| a_nul_byte_is_refused_wherever_text_is_stored_or_looked_up | `tests/input.rs` | the hold status case is open: it needs holds |
+| an_amount_that_is_not_an_int_is_refused_not_cast | not ported | an amount is an `i64`: a float, a string, a bool or a missing one does not compile |
+| a_party_loaded_without_its_key_is_refused | `tests/input.rs` | a reference with an empty id stands for the record without its key |
+| malformed_keys_and_chart_rows_are_named_not_raw_errors | `tests/input.rs` | the year end case is open: it needs the year-end close. A chart row without a code, name or type and bool decimals do not compile |
+| every_index_name_fits_mysql | `tests/input.rs` | SQLite only, as in PHP; 63 bytes is also the limit of PostgreSQL |
 
 ## tests/Feature/InvariantsTest.php
 
@@ -368,50 +368,50 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 
 | test | in | note |
 | --- | --- | --- |
-| a_sale_with_tax_is_stored_as_balanced_transfers | open |  |
+| a_sale_with_tax_is_stored_as_balanced_transfers | `tests/posting.rs` |  |
 | a_group_account_balance_is_refused_not_a_silent_zero | `tests/reports.rs` |  |
-| preview_shows_debits_and_credits_without_writing | open |  |
-| an_unbalanced_entry_is_refused_with_its_journal | open |  |
-| a_full_swap_is_caught_when_one_side_is_wrong | open |  |
-| a_single_line_entry_is_refused | open |  |
-| unknown_and_group_accounts_are_refused | open |  |
-| party_rules | open |  |
-| an_account_cannot_go_up_and_down_in_one_entry | open |  |
-| an_archived_account_is_refused | open |  |
-| guards_on_amounts_and_dates | open |  |
-| sqlite_posts_only_with_foreign_keys_enforced | open |  |
-| a_party_type_with_a_colon_is_refused | open |  |
-| amounts_are_positive | open |  |
-| a_failed_post_leaves_nothing_behind | open |  |
-| ledgers_are_isolated | open |  |
-| a_ledger_with_entries_keeps_its_identity | open |  |
-| account_parent_rules | open |  |
-| a_contra_account_increases_on_the_opposite_side | open |  |
-| prepare_periods_creates_rows_ahead | open |  |
-| balance_dates_must_be_strict | open |  |
-| entry_rows_are_written_once | open |  |
-| a_parent_with_children_stays_a_group | open |  |
-| only_assets_and_liabilities_are_revaluable | open |  |
-| a_ledger_needs_a_saved_owner_and_a_real_start_date | open |  |
-| an_unknown_currency_is_refused_on_read | open |  |
-| year_zero_is_not_a_date | open |  |
-| preview_refuses_what_post_refuses_in_the_draft | open |  |
-| setup_arguments_are_refused_as_invalid_arguments | open |  |
-| a_deep_chart_is_not_reported_as_a_cycle | open |  |
-| a_purge_erases_every_kind_of_row_and_a_recreated_ledger_starts_clean | open |  |
-| a_ledger_purged_already_is_refused | open |  |
-| an_unknown_fixed_currency_in_a_chart_is_an_invalid_entry | open |  |
-| meta_that_cannot_be_stored_as_json_is_refused_by_the_draft | open |  |
-| an_account_is_never_deleted | open |  |
-| a_moved_subtree_counts_toward_the_depth_limit | open |  |
-| migrations_refuse_a_table_prefix | open |  |
-| each_ledger_keeps_the_settings_it_was_created_with | open |  |
-| a_ledgers_settings_change_only_until_they_are_used | open |  |
-| the_exchange_account_cannot_be_frozen_one_way | open |  |
-| seed_chart_refuses_a_typo_and_an_account_whose_rules_differ | open |  |
-| ids_are_lower_case_and_dates_serialize_as_accounting_dates | open |  |
-| a_partly_published_config_keeps_the_defaults_it_leaves_out | open |  |
-| the_facade_can_be_faked_in_application_tests | open |  |
+| preview_shows_debits_and_credits_without_writing | `tests/posting.rs` |  |
+| an_unbalanced_entry_is_refused_with_its_journal | `tests/posting.rs` |  |
+| a_full_swap_is_caught_when_one_side_is_wrong | `tests/posting.rs` |  |
+| a_single_line_entry_is_refused | `tests/posting.rs` |  |
+| unknown_and_group_accounts_are_refused | `tests/posting.rs` |  |
+| party_rules | `tests/posting.rs` |  |
+| an_account_cannot_go_up_and_down_in_one_entry | `tests/posting.rs` |  |
+| an_archived_account_is_refused | `tests/posting.rs` |  |
+| guards_on_amounts_and_dates | `tests/posting.rs` |  |
+| sqlite_posts_only_with_foreign_keys_enforced | `tests/posting.rs` | SQLite only, as in PHP |
+| a_party_type_with_a_colon_is_refused | `tests/posting.rs` |  |
+| amounts_are_positive | `tests/posting.rs` |  |
+| a_failed_post_leaves_nothing_behind | `tests/posting.rs` |  |
+| ledgers_are_isolated | `tests/posting.rs` |  |
+| a_ledger_with_entries_keeps_its_identity | `tests/posting.rs` |  |
+| account_parent_rules | `tests/posting.rs` |  |
+| a_contra_account_increases_on_the_opposite_side | `tests/posting.rs` |  |
+| prepare_periods_creates_rows_ahead | `tests/posting.rs` |  |
+| balance_dates_must_be_strict | not ported | a date is a `Date`, not a text |
+| entry_rows_are_written_once | `tests/posting.rs` |  |
+| a_parent_with_children_stays_a_group | `tests/posting.rs` |  |
+| only_assets_and_liabilities_are_revaluable | `tests/posting.rs` |  |
+| a_ledger_needs_a_saved_owner_and_a_real_start_date | `tests/posting.rs` | a day that does not exist and a time with an offset are not a `Date`; an owner with an empty id and a date before year 1 are refused |
+| an_unknown_currency_is_refused_on_read | `tests/posting.rs` |  |
+| year_zero_is_not_a_date | `tests/posting.rs` |  |
+| preview_refuses_what_post_refuses_in_the_draft | `tests/posting.rs` |  |
+| setup_arguments_are_refused_as_invalid_arguments | `tests/posting.rs` | an unknown type or party rule does not compile; a ledger always comes from the database, and one that is gone is refused in `a_ledger_purged_already_is_refused` |
+| a_deep_chart_is_not_reported_as_a_cycle | `tests/posting.rs` |  |
+| a_purge_erases_every_kind_of_row_and_a_recreated_ledger_starts_clean | `tests/posting.rs` | open: a hold and a revaluation among the erased entries |
+| a_ledger_purged_already_is_refused | `tests/posting.rs` | a purge does not change the `Ledger` the caller holds, so there is one case, not two |
+| an_unknown_fixed_currency_in_a_chart_is_an_invalid_entry | `tests/posting.rs` |  |
+| meta_that_cannot_be_stored_as_json_is_refused_by_the_draft | not ported | a `serde_json::Value` holds neither invalid UTF-8 nor NAN |
+| an_account_is_never_deleted | not ported | there is no function that deletes an account |
+| a_moved_subtree_counts_toward_the_depth_limit | `tests/posting.rs` |  |
+| migrations_refuse_a_table_prefix | not ported | Laravel only: there is no table prefix |
+| each_ledger_keeps_the_settings_it_was_created_with | `tests/posting.rs` |  |
+| a_ledgers_settings_change_only_until_they_are_used | `tests/posting.rs` |  |
+| the_exchange_account_cannot_be_frozen_one_way | `tests/posting.rs` |  |
+| seed_chart_refuses_a_typo_and_an_account_whose_rules_differ | `tests/posting.rs` | an unknown key and a flag given as text do not compile |
+| ids_are_lower_case_and_dates_serialize_as_accounting_dates | `tests/posting.rs` |  |
+| a_partly_published_config_keeps_the_defaults_it_leaves_out | `tests/posting.rs` | through `config_mut()`: there is no config file |
+| the_facade_can_be_faked_in_application_tests | not ported | Laravel only: there is no facade |
 
 ## tests/Feature/ReversalTest.php
 
@@ -444,34 +444,34 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | --- | --- | --- |
 | a_hold_ends_though_its_accounts_were_archived_or_its_value_passed_the_cap | open |  |
 | a_settlement_keeps_the_checks_on_what_the_caller_chose | open |  |
-| reopening_a_period_that_was_never_closed_writes_nothing | open |  |
+| reopening_a_period_that_was_never_closed_writes_nothing | `tests/robustness.rs` |  |
 | every_run_of_a_year_closes_into_one_account_even_after_one_that_nets_to_zero | open |  |
 | retained_earnings_must_be_able_to_take_a_loss | open |  |
 | an_unchanged_rerun_returns_the_latest_run_whatever_the_writers_clock | open |  |
-| balances_work_with_lazy_loading_prevented | open |  |
-| retries_and_reversals_do_not_read_a_lagging_replica | open |  |
-| a_currency_known_in_one_database_is_looked_up_again_in_another | open |  |
-| a_purge_that_rolls_back_leaves_the_model_saved | open |  |
-| every_operation_on_a_purged_ledger_names_the_reason | open |  |
-| an_unknown_account_is_an_invalid_entry_wherever_it_is_named | open |  |
+| balances_work_with_lazy_loading_prevented | not ported | Eloquent only: nothing is loaded lazily |
+| retries_and_reversals_do_not_read_a_lagging_replica | not ported | Laravel only: every statement runs on the one connection the caller gives |
+| a_currency_known_in_one_database_is_looked_up_again_in_another | `tests/robustness.rs` |  |
+| a_purge_that_rolls_back_leaves_the_model_saved | `tests/robustness.rs` |  |
+| every_operation_on_a_purged_ledger_names_the_reason | `tests/robustness.rs` | the year-end close and hold cases are open |
+| an_unknown_account_is_an_invalid_entry_wherever_it_is_named | `tests/robustness.rs` | the year-end close and hold cases are open |
 | verify_is_not_ok_when_it_checked_nothing | `tests/reports.rs` |  |
 | verify_reads_the_ledgers_current_settings | `tests/reports.rs` | `verify()` takes ids, so it cannot be handed a stale ledger |
 | a_verify_command_that_cannot_read_exits_unchecked | `tests/reports.rs` | on `examples/verify.rs`, the counterpart of the command |
 | verify_sees_what_only_postgresql_constrains | `tests/reports.rs` | SQLite only, as in PHP |
 | a_document_counter_is_not_read_as_a_gap_once_its_series_numbers_the_journal | `tests/reports.rs` |  |
-| an_error_message_shows_the_start_of_a_large_draft | open |  |
-| a_date_before_the_persian_calendar_is_named_as_the_reason | open |  |
-| a_chart_larger_than_the_parameter_limit_closes_reports_and_purges | open |  |
+| an_error_message_shows_the_start_of_a_large_draft | `tests/robustness.rs` |  |
+| a_date_before_the_persian_calendar_is_named_as_the_reason | `tests/robustness.rs` | the day in the text differs, see above |
+| a_chart_larger_than_the_parameter_limit_closes_reports_and_purges | `tests/robustness.rs` | PostgreSQL only, as in PHP; takes about 35 seconds |
 | the_year_end_account_cannot_become_never_negative | open |  |
-| recorded_times_serialize_as_the_same_instant_in_any_timezone | open |  |
+| recorded_times_serialize_as_the_same_instant_in_any_timezone | `tests/robustness.rs` | on PostgreSQL with the session in another timezone |
 | revaluing_a_ledger_without_foreign_balances_needs_no_exchange_account | open |  |
 | a_deleted_partys_balance_can_still_be_read | `tests/reports.rs` | a party is a type and an id, so the test uses one that no table knows |
-| periods_are_prepared_and_years_closed_within_bounds | open |  |
+| periods_are_prepared_and_years_closed_within_bounds | `tests/robustness.rs` | the case of fiscal year 0000 is open: it needs the year-end close |
 | an_income_statement_is_not_emptied_by_a_close_that_commits_while_it_reads | open |  |
 | a_failing_check_keeps_what_it_found | `tests/reports.rs` |  |
 | tampering_shows_next_to_a_period_of_unknown_status | `tests/reports.rs` | SQLite only, as in PHP |
-| a_currency_deleted_after_it_was_read_is_unknown | open |  |
-| publishing_the_migrations_again_adds_only_new_ones | open |  |
+| a_currency_deleted_after_it_was_read_is_unknown | `tests/robustness.rs` |  |
+| publishing_the_migrations_again_adds_only_new_ones | not ported | Laravel only: there are no migration files. `tests/schema.rs` shows that `install()` can run again |
 
 ## tests/Feature/SequenceTest.php
 
