@@ -50,6 +50,16 @@ db_tests! {
         assert_eq!(1, ctx.entry_count().await);
     }
 
+    /// PHP takes a model whose morph type is empty, which no real one has.
+    async fn a_party_or_actor_without_a_type_is_refused(mut ctx: Ctx) {
+        let untyped = Reference::new("", 1);
+        let new = || draft("t", "1", "p", "2026-03-10", "t");
+        assert_refused!(new().increase(Line::new("1200", 1).party(&untyped)), InvalidArgument, "needs a type and a key");
+        assert_refused!(new().by(&untyped), InvalidArgument, "needs a type and a key");
+        let closed = ctx.accounting.soft_close_period(&mut ctx.db, &ctx.ledger, "2026-01", Some(&untyped)).await;
+        assert_refused!(closed, InvalidArgument, "needs a type and a key");
+    }
+
     /// The PHP package checks neither the journal's own series nor a new name of a currency.
     async fn a_nul_byte_is_refused_where_the_php_package_takes_it(mut ctx: Ctx) {
         ctx.accounting.config_mut().numbering_enabled = true;
