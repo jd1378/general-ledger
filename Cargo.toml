@@ -26,6 +26,8 @@ sqlx = { version = "0.9", default-features = false }
 [dev-dependencies]
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+# To see the SQL a call sends (tests/common/sql_log.rs).
+tracing = { version = "0.1", default-features = false, features = ["std"] }
 
 [lints.clippy]
 all = { level = "deny", priority = -1 }

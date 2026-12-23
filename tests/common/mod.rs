@@ -2,12 +2,13 @@
 #![allow(dead_code, unused_imports, unused_macros)]
 
 mod db;
+pub mod sql_log;
 
 use std::sync::{Arc, Mutex};
 
 use general_ledger::{
-    AccountType, Accounting, ChartAccount, Config, EntryDraft, Error, Ledger, LedgerChange, Line, NewLedger, PartyRule,
-    Reference, Result,
+    Account, AccountChange, AccountType, Accounting, ChartAccount, Config, Entry, EntryDraft, EntryPreview, Ledger,
+    LedgerChange, Line, NewLedger, PartyRule, Period, Reference, Result, Transfer,
 };
 use jiff::Timestamp;
 use jiff::civil::Date;
@@ -17,7 +18,7 @@ pub use db::{Kind, TestDb, TestTx, with_db};
 /// Declares tests that each run on SQLite and on PostgreSQL, on an empty database of their own.
 ///
 /// `async fn name(mut db: TestDb) { ... }` becomes the tests `name::sqlite` and `name::postgres`. A test that takes a
-/// [`Ctx`] finds the books of [`Ctx::new`] there. `#[postgres_only]` leaves out SQLite.
+/// [`Ctx`] finds the books of [`Ctx::new`] there.
 macro_rules! db_tests {
     ($($(#[$meta:meta])* async fn $name:ident($($arg:tt)+) $body:block)*) => {$(
         $(#[$meta])*
@@ -163,8 +164,88 @@ impl Ctx {
         self.accounting.seed_chart(&mut self.db, &self.ledger, chart).await.unwrap();
     }
 
-    pub async fn post(&mut self, draft: &EntryDraft) -> Result<general_ledger::Entry> {
+    pub async fn post(&mut self, draft: &EntryDraft) -> Result<Entry> {
         self.accounting.post(&mut self.db, &self.ledger, draft).await
+    }
+
+    pub async fn preview(&mut self, draft: &EntryDraft) -> Result<EntryPreview> {
+        self.accounting.preview(&mut self.db, &self.ledger, draft).await
+    }
+
+    /// Reverses an entry on the date the crate chooses.
+    pub async fn reverse(&mut self, entry: &Entry, reason: &str) -> Result<Entry> {
+        self.accounting.reverse(&mut self.db, &self.ledger, entry, reason, None, None).await
+    }
+
+    pub async fn reverse_on(&mut self, entry: &Entry, reason: &str, date: &str) -> Result<Entry> {
+        self.accounting.reverse(&mut self.db, &self.ledger, entry, reason, None, Some(day(date))).await
+    }
+
+    pub async fn transfers(&mut self, entry: &Entry) -> Vec<Transfer> {
+        self.accounting.transfers(&mut self.db, entry).await.unwrap()
+    }
+
+    pub async fn soft_close(&mut self, key: &str) -> Result<Period> {
+        self.accounting.soft_close_period(&mut self.db, &self.ledger, key, None).await
+    }
+
+    pub async fn hard_close(&mut self, key: &str) -> Result<Period> {
+        self.accounting.hard_close_period(&mut self.db, &self.ledger, key, None).await
+    }
+
+    pub async fn reopen(&mut self, key: &str) -> Result<Period> {
+        self.accounting.reopen_period(&mut self.db, &self.ledger, key, None).await
+    }
+
+    pub async fn account(&mut self, code: &str) -> Account {
+        self.accounting.account(&mut self.db, &self.ledger, code).await.unwrap()
+    }
+
+    pub async fn change_account(&mut self, code: &str, change: AccountChange) -> Result<Account> {
+        let account = self.account(code).await;
+        self.accounting.update_account(&mut self.db, &account, &change).await
+    }
+
+    /// Natural balance of an account in the base currency.
+    pub async fn bal(&mut self, code: &str) -> i64 {
+        self.base_balance(code, None, None).await
+    }
+
+    pub async fn bal_at(&mut self, code: &str, as_of: &str) -> i64 {
+        self.base_balance(code, Some(day(as_of)), None).await
+    }
+
+    pub async fn bal_of(&mut self, code: &str, party: &Reference) -> i64 {
+        self.base_balance(code, None, Some(party)).await
+    }
+
+    async fn base_balance(&mut self, code: &str, as_of: Option<Date>, party: Option<&Reference>) -> i64 {
+        let account = self.account(code).await;
+        self.accounting.base_balance(&mut self.db, &account, as_of, party).await.unwrap()
+    }
+
+    /// How much an account holds of one currency.
+    pub async fn units(&mut self, code: &str, currency: &str) -> i64 {
+        let account = self.account(code).await;
+        self.accounting.balance(&mut self.db, &account, None, None, Some(currency)).await.unwrap().amount
+    }
+
+    /// What `verify()` finds: "invariant: message". Empty for healthy books.
+    pub async fn breaches(&mut self) -> Vec<String> {
+        let report = self.accounting.verify(&mut self.db, None).await.unwrap();
+        report.breaches.iter().map(|b| format!("{}: {}", b.invariant, b.message)).collect()
+    }
+
+    /// Another ledger with the accounts cash and sales.
+    pub async fn other_ledger(&mut self, name: &str, timezone: &str) -> Ledger {
+        let new = NewLedger::new(name, "USD", day("2026-01-01"), timezone);
+        let ledger = self.accounting.create_ledger(&mut self.db, &new).await.unwrap();
+        let chart = [
+            ChartAccount::new("1100", "Cash", AccountType::Asset),
+            ChartAccount::new("4000", "Sales", AccountType::Revenue),
+        ];
+        self.accounting.seed_chart(&mut self.db, &ledger, &chart).await.unwrap();
+        ledger
     }
 
     pub async fn entry_count(&mut self) -> i64 {
