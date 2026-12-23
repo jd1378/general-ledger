@@ -3,12 +3,12 @@
 
 use std::fmt;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use tracing::field::{Field, Visit};
 use tracing::instrument::WithSubscriber as _;
 use tracing::span::{Attributes, Id, Record};
-use tracing::{Event, Metadata, Subscriber};
+use tracing::{Dispatch, Event, Metadata, Subscriber};
 
 type Work = Pin<Box<dyn Future<Output = ()> + Send>>;
 
@@ -19,8 +19,13 @@ struct SqlLog {
     then: Mutex<Option<(&'static str, Work)>>,
 }
 
+/// With one subscriber alive, `tracing` asks whichever thread meets a statement first whether anybody listens, and a
+/// thread of another test answers for all of them. With two it asks both.
+static SECOND: LazyLock<Dispatch> = LazyLock::new(|| Dispatch::new(SqlLog::default()));
+
 /// The result of `work`, and the statements it sent, in order.
 pub async fn listen<T>(work: impl Future<Output = T>) -> (T, Vec<String>) {
+    LazyLock::force(&SECOND);
     let log = SqlLog::default();
     let statements = Arc::clone(&log.statements);
     let result = work.with_subscriber(log).await;
@@ -28,8 +33,8 @@ pub async fn listen<T>(work: impl Future<Output = T>) -> (T, Vec<String>) {
     (result, sent)
 }
 
-/// The results of `work` and `then`. `then` runs from start to end right after the first statement of `work` that contains
-/// `sql`, while `work` stands still.
+/// The results of `work` and `then`. `then` runs from start to end right after the first statement of `work` that
+/// contains `sql`, while `work` stands still.
 pub async fn after_first<T, R: Send + 'static>(
     sql: &'static str,
     then: impl Future<Output = R> + Send + 'static,
@@ -41,6 +46,7 @@ pub async fn after_first<T, R: Send + 'static>(
         let result = then.await;
         *slot.lock().unwrap() = Some(result);
     });
+    LazyLock::force(&SECOND);
     let log = SqlLog { then: Mutex::new(Some((sql, then))), ..SqlLog::default() };
     let result = work.with_subscriber(log).await;
     let outcome = outcome.lock().unwrap().take();
