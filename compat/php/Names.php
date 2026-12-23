@@ -76,7 +76,7 @@ final class Names
     {
         return match (true) {
             is_array($value) => array_map($this->replace(...), $value),
-            is_string($value) => preg_replace_callback(self::ULID, fn ($m) => $this->of($m[0]) ?? $m[0], $value) ?? $value,
+            is_string($value) => preg_replace_callback(self::ULID, fn ($m) => $this->of($m[0]) ?? 'an unknown id', $value) ?? $value,
             default => $value,
         };
     }

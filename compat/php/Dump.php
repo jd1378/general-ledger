@@ -46,7 +46,7 @@ final class Dump
             $rows = DB::table($table)
                 // In the order written, and transfers of one entry together.
                 ->when($table === 'accounting_transfers', fn ($q) => $q->orderBy('id'))
-                ->when($table === 'accounting_entries', fn ($q) => $q->orderByRaw('(select min(t.id) from accounting_transfers t where t.entry_id = accounting_entries.id)')->orderBy('id'))
+                ->when($table === 'accounting_entries', fn ($q) => $q->orderByRaw('coalesce((select min(t.id) from accounting_transfers t where t.entry_id = accounting_entries.id), 0)')->orderBy('id'))
                 ->get()->map(fn ($r) => (array) $r)->all();
             $hashes = match ($table) {
                 'accounting_entries' => array_map($this->fingerprint(...), $rows),

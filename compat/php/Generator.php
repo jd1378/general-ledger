@@ -583,7 +583,7 @@ final class Generator
         $op = ['op' => 'revalue', 'ledger' => $l, 'as' => 'e'.++$this->serial, 'date' => $this->pick([$today, $today, $today->startOfMonth()->subDay(), $today->subDays($this->int(0, 60)), $today->addDay()])->toDateString(),
             'rates' => $this->books[$l]['rates']] + ($this->chance(30) ? ['actor' => $this->party()] : []);
 
-        return $this->chance(90) ? $op : $op + ['values' => [$b['codes']['wallet']."/{$b['coin']}" => $this->pick([-7, 7, PHP_INT_MAX, PHP_INT_MIN])]];
+        return $this->chance(90) ? $op : $op + ['values' => [$b['codes']['wallet']."/{$b['coin']}" => $this->pick([-7, 7, 90_000_000_000_000_000, -90_000_000_000_000_000])]];
     }
 
     // ---- Changes ---------------------------------------------------------

@@ -245,7 +245,9 @@ final class Runner
 
     private function opHoldPlace(array $op): array
     {
-        return $this->entry($op, $this->accounting->holds($this->ledger($op))->place(Ref::make($op['source']), $op['from'], $op['held_in'], $op['amount'],
+        $from = isset($op['from_of']) ? $this->ledger(['ledger' => $op['from_of']])->account($op['from']) : $op['from'];
+
+        return $this->entry($op, $this->accounting->holds($this->ledger($op))->place(Ref::make($op['source']), $from, $op['held_in'], $op['amount'],
             Ref::make($op['party'] ?? null), $op['currency'] ?? null, $op['base'] ?? null, $op['description'] ?? null, Ref::make($op['actor'] ?? null)));
     }
 
@@ -310,10 +312,16 @@ final class Runner
             ? ["SET session_replication_role = 'replica'", "SET session_replication_role = 'origin'"] : ['PRAGMA foreign_keys = off', 'PRAGMA foreign_keys = on'];
         DB::unprepared($off);
         try {
-            return ['rows' => DB::affectingStatement($sql)];
+            $rows = DB::affectingStatement($sql);
         } finally {
             DB::unprepared($on);
         }
+        foreach ($op['renames'] ?? [] as $alias => $id) {
+            $this->entries[$alias] = $id;
+            $this->names->set($id, $alias);
+        }
+
+        return ['rows' => $rows];
     }
 
     /** SQLite only: the connection option a posting insists on. */
@@ -423,6 +431,13 @@ final class Runner
             $message = preg_replace('/^check failed: SQLSTATE.*/s', 'check failed: (database)', $message);
             $context = isset($b->context['transfer_id']) ? ['transfer_id' => $this->names->transfer($b->context['transfer_id'])] + $b->context : $b->context;
             $breaches[] = $this->names->replace(['ledger' => $b->ledgerId, 'check' => $b->invariant, 'severity' => $b->severity->value, 'message' => $message, 'context' => $context]);
+        }
+        if ($op['summary'] ?? false) {
+            // Which ones a check lists out of too many is not stated.
+            $counts = array_count_values(array_map(fn (array $b) => "{$b['check']} {$b['severity']}: ".($b['context']['truncated'] ?? false ? $b['message'] : 'listed'), $breaches));
+            ksort($counts);
+
+            return ['exit' => $report->worst()?->exitCode() ?? 0, 'counts' => $counts];
         }
         $order = array_flip(array_values(array_unique(array_map(fn ($b) => $b['ledger'].$b['check'], $breaches))));
         usort($breaches, fn ($a, $b) => [$order[$a['ledger'].$a['check']], $a['message']] <=> [$order[$b['ledger'].$b['check']], $b['message']]);
