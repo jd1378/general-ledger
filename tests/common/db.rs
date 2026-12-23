@@ -19,7 +19,7 @@ pub enum Kind {
 #[derive(Debug)]
 pub enum TestDb {
     Sqlite(SqliteConnection),
-    Postgres(PgConnection, PgConnectOptions),
+    Postgres(PgConnection, Box<PgConnectOptions>),
 }
 
 /// A transaction of the test, as an application opens one.
@@ -176,7 +176,7 @@ where
             admin.execute(AssertSqlSafe(format!("create schema {schema}"))).await.unwrap();
 
             let options = options.options([("search_path", schema.as_str())]);
-            let db = TestDb::Postgres(PgConnection::connect_with(&options).await.unwrap(), options);
+            let db = TestDb::Postgres(PgConnection::connect_with(&options).await.unwrap(), Box::new(options));
             // A task of its own, so a failed assertion does not skip the cleanup.
             let outcome = tokio::spawn(body(db)).await;
             admin.execute(AssertSqlSafe(format!("drop schema {schema} cascade"))).await.unwrap();

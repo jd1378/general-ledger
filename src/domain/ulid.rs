@@ -35,7 +35,11 @@ impl UlidGenerator {
 
         let mut last = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         // Within one millisecond, or when the clock was set back: count on from the last one.
-        *last = if fresh >> RANDOM_BITS > *last >> RANDOM_BITS { fresh } else { *last + 1 };
+        *last = if fresh >> RANDOM_BITS > *last >> RANDOM_BITS {
+            fresh
+        } else {
+            last.checked_add(1).ok_or_else(|| Error::Configuration("No ULID is left above the last one.".into()))?
+        };
         Ok(encode(*last))
     }
 
@@ -95,7 +99,7 @@ mod tests {
         // And the next one stays above it, on this host at least.
         assert!(ids.next().unwrap() > id);
         assert!(ids.next_above(Some("00000000000000000000000000")).unwrap() > id);
-        assert!(ids.next_above(Some("not a ulid, but larger: zz")).is_ok());
+        // No id goes above what is not a ULID: refused, never an id in the wrong order.
         assert!(ids.next_above(Some("zzz")).is_err());
     }
 }
