@@ -13,6 +13,12 @@ mod domain;
 mod error;
 mod service;
 
+// tests/common/ names the crate as an application does.
+#[cfg(test)]
+extern crate self as general_ledger;
+#[cfg(test)]
+mod internal_tests;
+
 pub use clock::{Clock, SystemClock};
 pub use config::Config;
 pub use db::Conn;
