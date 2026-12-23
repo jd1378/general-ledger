@@ -1,12 +1,17 @@
 //! What a check of the books reports.
 
+use std::fmt;
+
 use serde_json::{Map, Value};
+
+use super::text::OneLine;
 
 /// What a breach means for whoever reads it, and the exit code of a scheduled check.
 ///
 /// Ordered by how serious it is: an integrity breach outranks a check that could not run, which outranks an attention
 /// item.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub enum Severity {
     /// A state the crate allows that someone must act on, such as an overdraft left by a reversal.
     Attention,
@@ -38,6 +43,7 @@ impl Severity {
 
 /// One finding of a check.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Breach {
     /// The name of the check.
     pub invariant: String,
@@ -88,9 +94,17 @@ impl Breach {
     }
 }
 
+/// The message as one line, also when an id in it holds a line break.
+impl fmt::Display for Breach {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        OneLine(&self.message).fmt(f)
+    }
+}
+
 /// Everything a run of the checks found.
 #[derive(Debug, Clone, PartialEq, Default)]
 #[must_use]
+#[non_exhaustive]
 pub struct InvariantReport {
     /// The findings, by ledger, then by check.
     pub breaches: Vec<Breach>,

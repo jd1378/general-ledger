@@ -7,7 +7,6 @@ use std::sync::Arc;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 
-use super::ids::UlidGenerator;
 use crate::clock::{Clock, SystemClock};
 use crate::config::Config;
 use crate::domain::calendar::{JalaliMonthlyCalendar, MonthlyCalendar, PeriodCalendar};
@@ -56,7 +55,6 @@ pub struct Accounting {
     clock: Arc<dyn Clock>,
     calendars: HashMap<String, BuildCalendar>,
     pub(super) invariants: Vec<Arc<dyn Invariant>>,
-    pub(super) ids: Arc<UlidGenerator>,
 }
 
 impl fmt::Debug for Accounting {
@@ -79,15 +77,9 @@ impl Default for Accounting {
 impl Accounting {
     /// With these settings, the system's clock and the two calendars of the crate.
     pub fn new(config: Config) -> Self {
-        Self {
-            config,
-            clock: Arc::new(SystemClock),
-            calendars: HashMap::new(),
-            invariants: Vec::new(),
-            ids: Arc::default(),
-        }
-        .with_calendar(MonthlyCalendar::NAME, MonthlyCalendar::new)
-        .with_calendar(JalaliMonthlyCalendar::NAME, JalaliMonthlyCalendar::new)
+        Self { config, clock: Arc::new(SystemClock), calendars: HashMap::new(), invariants: Vec::new() }
+            .with_calendar(MonthlyCalendar::NAME, MonthlyCalendar::new)
+            .with_calendar(JalaliMonthlyCalendar::NAME, JalaliMonthlyCalendar::new)
     }
 
     /// Tells the time from `clock`.

@@ -41,11 +41,11 @@ impl Accounting {
     /// use general_ledger::Error;
     /// use jiff::civil::date;
     ///
-    /// // USD cents per 100 EUR cents, on 30 November.
-    /// let eur = 108;
+    /// // USD cents per 100 EUR cents, on 30 November. In 128 bits: a balance times a rate may not fit 64.
+    /// let eur = 108_i128;
     /// accounting
     ///     .revalue(conn, &ledger, date(2026, 11, 30), |_account, currency, amount| match currency {
-    ///         "EUR" => Ok(amount * eur / 100),
+    ///         "EUR" => i64::try_from(i128::from(amount) * eur / 100).map_err(|e| Error::Overflow(e.to_string())),
     ///         _ => Err(Error::InvalidArgument(format!("No rate for {currency}."))),
     ///     }, None)
     ///     .await?;
@@ -55,7 +55,8 @@ impl Accounting {
     ///
     /// `to_base_amount` gets the account, the currency and the balance's units, signed debit-positive: negative for a
     /// liability. Its result has the same sign (a linear conversion does; a magnitude would rewrite a liability as an asset)
-    /// and is 0 for no units; anything else is refused, and an error it returns stops the run. A balance with neither units
+    /// and is 0 for no units; anything else is refused, and an error it returns stops the run. No other limit applies, not
+    /// even `Config::max_line_amount`: a wrong rate is booked as it is. A balance with neither units
     /// nor base value is not asked for. It runs under the ledger's exclusive lock, so postings to the ledger wait for it:
     /// have the rates ready, do not fetch them in it.
     ///

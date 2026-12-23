@@ -24,7 +24,7 @@ pub struct Config {
     /// through it; nothing writes to it directly.
     pub exchange_account: Option<String>,
     /// Cap on each line's base amount, in minor units: an overflow and sanity guard. It does not catch a typo below it, so
-    /// set it to the largest line your business can really post.
+    /// set it to the largest line your business can really post. It does not apply to a revaluation.
     pub max_line_amount: Option<i64>,
     /// How far past today (in the ledger's timezone) an entry may be dated. Future-dated entries are a common fraud and
     /// fat-finger vector; keep this small.

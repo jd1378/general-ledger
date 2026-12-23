@@ -9,6 +9,7 @@ use crate::error::Result;
 /// An account's balance in one currency, natural sign: positive when the account holds what it normally holds (for a
 /// contra account, the opposite of its type, e.g. accumulated depreciation positive when credit).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Balance {
     /// The currency `amount` is in.
     pub currency: String,
@@ -20,6 +21,7 @@ pub struct Balance {
 
 /// One account of a trial balance or income statement.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TrialBalanceRow {
     /// The account's id.
     pub account_id: String,
@@ -58,6 +60,7 @@ impl TrialBalanceRow {
 
 /// Every postable account with a balance, by code, in the base currency.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TrialBalance {
     /// The accounts whose sum is not zero.
     pub rows: Vec<TrialBalanceRow>,
@@ -83,6 +86,7 @@ impl TrialBalance {
 
 /// Revenue and expense accounts over a date range, in the base currency.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct IncomeStatement {
     /// The accounts whose sum is not zero, by code.
     pub rows: Vec<TrialBalanceRow>,
@@ -97,6 +101,7 @@ impl IncomeStatement {
 
 /// One line of an account's statement.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct StatementLine {
     /// The entry's accounting date.
     pub date: Date,

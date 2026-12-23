@@ -20,7 +20,7 @@ pub trait PeriodCalendar: Debug + Send + Sync {
     /// The key of the period containing `date`, e.g. "2026-12" (at most 16 characters).
     fn key(&self, date: Date) -> Result<String>;
 
-    /// Inclusive start and exclusive end of the period.
+    /// Inclusive start and exclusive end of the period: its first day, and the day after its last one.
     fn bounds(&self, key: &str) -> Result<(Date, Date)>;
 
     /// The fiscal year the period belongs to, e.g. "2026" (at most 16 characters).

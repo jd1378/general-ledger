@@ -64,6 +64,8 @@ pub(crate) fn assert_meta(meta: &Value, what: &str) -> Result<()> {
         match value {
             Value::Array(items) => levels > 0 && items.iter().all(|item| fits(item, levels - 1)),
             Value::Object(fields) => levels > 0 && fields.values().all(|item| fits(item, levels - 1)),
+            // With serde_json's `arbitrary_precision` it can be 1e400, which a build without that feature cannot read back.
+            Value::Number(number) => number.as_f64().is_some_and(f64::is_finite),
             _ => true,
         }
     }
@@ -71,7 +73,9 @@ pub(crate) fn assert_meta(meta: &Value, what: &str) -> Result<()> {
         return Err(Error::InvalidArgument(format!("{what} is a JSON object.")));
     }
     if !fits(meta, META_DEPTH) {
-        return Err(Error::InvalidArgument(format!("{what} nests at most {META_DEPTH} levels deep.")));
+        return Err(Error::InvalidArgument(format!(
+            "{what} nests at most {META_DEPTH} levels deep, and has no number beyond 64 bits."
+        )));
     }
     Ok(())
 }
@@ -154,9 +158,18 @@ mod tests {
         assert!(assert_meta(&nested(META_DEPTH), "It").is_ok());
         assert!(decode_meta(&encode_meta(&nested(META_DEPTH))).is_ok());
         let refused = assert_meta(&nested(META_DEPTH + 1), "It").unwrap_err();
-        assert_eq!("It nests at most 127 levels deep.", refused.to_string());
+        assert_eq!("It nests at most 127 levels deep, and has no number beyond 64 bits.", refused.to_string());
         for other in [serde_json::json!([]), serde_json::json!("text"), serde_json::json!(1), Value::Null] {
             assert_eq!("It is a JSON object.", assert_meta(&other, "It").unwrap_err().to_string());
+        }
+    }
+
+    #[test]
+    fn a_number_another_build_cannot_read_is_refused() {
+        assert!(assert_meta(&serde_json::json!({"a": [f64::MAX, u64::MAX, i64::MIN]}), "It").is_ok());
+        // Only a build with the feature `arbitrary_precision` of serde_json reads this one.
+        if let Ok(meta) = serde_json::from_str(r#"{"a": [1e400]}"#) {
+            assert!(assert_meta(&meta, "It").is_err());
         }
     }
 

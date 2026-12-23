@@ -9,6 +9,7 @@ use super::reference::Reference;
 
 /// What a period still takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum PeriodStatus {
     /// Every posting.
     Open,

@@ -14,10 +14,14 @@ const MAX_MILLIS: u64 = (1 << 48) - 1;
 /// one millisecond. Uses the system's clock, never the application's [`Clock`](crate::Clock): one a test has stopped
 /// would say nothing about order.
 #[derive(Debug, Default)]
-pub(crate) struct UlidGenerator(Mutex<u128>);
+pub(super) struct UlidGenerator(Mutex<u128>);
+
+/// One for the process: with one per [`Accounting`](crate::Accounting), entries made in the same millisecond through two of
+/// them would be listed in any order.
+pub(super) static IDS: UlidGenerator = UlidGenerator(Mutex::new(0));
 
 impl UlidGenerator {
-    pub(crate) fn next(&self) -> Result<String> {
+    pub(super) fn next(&self) -> Result<String> {
         self.next_from(0)
     }
 
@@ -44,7 +48,7 @@ impl UlidGenerator {
     }
 
     /// An id above `floor`, an id another host may have made on a clock ahead of this one.
-    pub(crate) fn next_above(&self, floor: Option<&str>) -> Result<String> {
+    pub(super) fn next_above(&self, floor: Option<&str>) -> Result<String> {
         let id = self.next()?;
         match floor {
             Some(floor) if id.as_str() <= floor => {

@@ -336,7 +336,7 @@ pub(crate) async fn insert_transfers(
              base_amount, kind, debit_memo, credit_memo) values {}",
             rows.join(", ")
         );
-        conn.execute(sql, &args).await?;
+        conn.execute_once(sql, &args).await?;
     }
     Ok(())
 }

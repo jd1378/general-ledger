@@ -225,6 +225,7 @@ async fn held(conn: &mut Conn<'_>, ledger: &Ledger, source: &Reference) -> Resul
     }
     let carried = carrying(conn, ledger, source, &held_in, &transfer).await?;
     Ok(Held {
+        placed_on: placement.entry_date,
         source: source.clone(),
         from,
         party: transfer.debit_party,

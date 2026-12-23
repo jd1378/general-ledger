@@ -5,6 +5,7 @@ use std::fmt;
 use jiff::civil::Date;
 
 use crate::Reference;
+use crate::domain::text::OneLine;
 
 /// The result of every call.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
@@ -12,7 +13,8 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 /// A refusal, a malformed argument, a configuration error or a database error.
 ///
 /// The messages are for logs and developers, not for end users: they name entries, source documents, parties, account
-/// codes and amounts. Match on the variant and write your own text for people.
+/// codes and amounts. Match on the variant and write your own text for people. Printed, a message is one line of limited
+/// length, whatever an id in it contains.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Error {
@@ -75,7 +77,7 @@ impl fmt::Display for InsufficientBalance {
 
 impl Error {
     /// Whether running the whole transaction again may succeed: a serialization failure (SQLSTATE 40001), a deadlock
-    /// (40P01) or a busy SQLite database. Start again from `BEGIN`; the failed transaction is lost.
+    /// (40P01), a `lock_timeout` that ran out (55P03) or a busy or locked SQLite database. Start again from `BEGIN`; the failed transaction is lost.
     ///
     /// Under REPEATABLE READ a unique violation is worth a retry too (another transaction posted the same key and this
     /// snapshot cannot see it): see [`Error::is_unique_violation`].
@@ -84,9 +86,9 @@ impl Error {
             return false;
         };
         match e.code().as_deref() {
-            Some("40001" | "40P01") => true,
-            // SQLITE_BUSY and its extended codes (the low byte is the primary code).
-            Some(code) => is_sqlite(e.as_ref()) && code.parse::<u32>().is_ok_and(|c| c & 0xff == 5),
+            Some("40001" | "40P01" | "55P03") => true,
+            // SQLITE_BUSY, SQLITE_LOCKED and their extended codes (the low byte is the primary code).
+            Some(code) => is_sqlite(e.as_ref()) && code.parse::<u32>().is_ok_and(|c| matches!(c & 0xff, 5 | 6)),
             None => false,
         }
     }
@@ -135,9 +137,9 @@ impl fmt::Display for Error {
             | Self::ImmutableRecord(m)
             | Self::InvalidArgument(m)
             | Self::Configuration(m)
-            | Self::Overflow(m) => f.write_str(m),
-            Self::InsufficientBalance(e) => e.fmt(f),
-            Self::Database(e) => write!(f, "Database error: {e}"),
+            | Self::Overflow(m) => write!(f, "{}", OneLine(m)),
+            Self::InsufficientBalance(e) => write!(f, "{}", OneLine(e)),
+            Self::Database(e) => write!(f, "Database error: {}", OneLine(e)),
         }
     }
 }

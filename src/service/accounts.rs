@@ -5,6 +5,7 @@ use std::collections::{BTreeSet, HashSet};
 use serde_json::Value;
 
 use super::accounting::Accounting;
+use super::ids::IDS;
 use crate::db::accounts::{self, Lock};
 use crate::db::{Conn, currencies, entries, ledgers};
 use crate::domain::account::{Account, AccountRules, AccountType, PartyRule};
@@ -342,7 +343,7 @@ impl Accounting {
                 Some(account) => account,
                 None => {
                     let new = Account {
-                        id: self.ids.next()?,
+                        id: IDS.next()?,
                         ledger_id: ledger.id.clone(),
                         code: row.code.clone(),
                         name: row.name.clone(),

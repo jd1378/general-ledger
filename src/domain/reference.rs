@@ -18,7 +18,8 @@ pub struct Reference {
 }
 
 impl Reference {
-    /// A reference to the record `id` of the kind `kind`. The limits are checked where it is used.
+    /// A reference to the record `id` of the kind `kind`. The limits are checked where it is used. The record must have its
+    /// own id by now: 0 for every record not saved yet makes them all one.
     pub fn new(kind: impl Into<String>, id: impl ToString) -> Self {
         Self { kind: kind.into(), id: id.to_string() }
     }

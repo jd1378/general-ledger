@@ -58,8 +58,8 @@ async fn check(url: &str, ledger_ids: &[String]) -> general_ledger::Result<Invar
 fn print(report: &InvariantReport) -> std::io::Result<()> {
     let mut out = std::io::stdout().lock();
     for breach in &report.breaches {
-        let Breach { ledger_id, severity, invariant, message, .. } = breach;
-        writeln!(out, "{ledger_id}\t{}\t{invariant}\t{message}", severity.as_str())?;
+        let Breach { ledger_id, severity, invariant, .. } = breach;
+        writeln!(out, "{ledger_id}\t{}\t{invariant}\t{breach}", severity.as_str())?;
     }
     if report.ok() {
         return writeln!(out, "All accounting invariants hold.");

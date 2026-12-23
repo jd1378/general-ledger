@@ -7,6 +7,7 @@ use futures_util::stream::try_unfold;
 use jiff::civil::Date;
 
 use super::accounting::Accounting;
+use crate::db::accounts::{self, Lock};
 use crate::db::balances::{self, Parties, Per, Scope, Totals};
 use crate::db::reports::{self, Counters, Movement, Movements};
 use crate::db::{Conn, currencies, ledgers};
@@ -62,7 +63,8 @@ impl Accounting {
             // A typo is refused, not read as an empty balance.
             assert_defined(&mut conn, code).await?;
         }
-        balance(&mut conn, account, as_of, party, currency).await
+        let account = stored(&mut conn, account).await?;
+        balance(&mut conn, &account, as_of, party, currency).await
     }
 
     /// Every currency an account holds a balance in (units or value), one [`Balance`] each, by currency code. Same
@@ -74,8 +76,10 @@ impl Accounting {
         as_of: Option<Date>,
         party: Option<&Reference>,
     ) -> Result<Vec<Balance>> {
+        let mut conn = conn.into();
+        let account = &stored(&mut conn, account).await?;
         let scope = scope(account, as_of, party, None)?;
-        balances::sums(&mut conn.into(), &scope, Per::Currency)
+        balances::sums(&mut conn, &scope, Per::Currency)
             .await?
             .into_iter()
             .filter(|(_, sum)| *sum != Totals::default())
@@ -92,7 +96,9 @@ impl Accounting {
         as_of: Option<Date>,
         party: Option<&Reference>,
     ) -> Result<i64> {
-        base_balance(&mut conn.into(), account, as_of, party).await
+        let mut conn = conn.into();
+        let account = stored(&mut conn, account).await?;
+        base_balance(&mut conn, &account, as_of, party).await
     }
 
     /// Every account with a balance at the end of `as_of` (default: all time, future-dated rows included), by code, in
@@ -111,6 +117,7 @@ impl Accounting {
             parties: Parties::All,
             currency: None,
         };
+        ledgers::must_exist(&mut conn, &ledger.id).await?;
         let sums = balances::sums(&mut conn, &scope, Per::Account).await?;
         Ok(TrialBalance { rows: reports::rows(&mut conn, &ledger.id, |id| sums.get(id).map(|sum| sum.base)).await? })
     }
@@ -126,6 +133,7 @@ impl Accounting {
     ) -> Result<IncomeStatement> {
         let mut conn = conn.into();
         let (from, to) = dates::range(from, to)?;
+        ledgers::must_exist(&mut conn, &ledger.id).await?;
         let sums = reports::income(&mut conn, &ledger.id, from, to).await?;
         Ok(IncomeStatement { rows: reports::rows(&mut conn, &ledger.id, |id| sums.get(id).copied()).await? })
     }
@@ -144,12 +152,14 @@ impl Accounting {
         to: Date,
         options: StatementOptions,
     ) -> Result<Statement> {
+        let mut conn = conn.into();
         if let Some(code) = &options.currency {
             // A typo is refused, not read as an empty statement.
-            assert_defined(&mut conn.into(), code).await?;
+            assert_defined(&mut conn, code).await?;
         }
         let (from, to) = dates::range(from, to)?;
-        assert_postable(account)?;
+        let account = stored(&mut conn, account).await?;
+        assert_postable(&account)?;
         if let Some(party) = &options.party {
             party.assert_storable("A party")?;
         }
@@ -159,7 +169,7 @@ impl Accounting {
             party: options.party,
             currency: options.currency.or_else(|| account.rules.fixed_currency.clone()),
             detailed: options.detailed,
-            account: account.clone(),
+            account,
         })
     }
 }
@@ -310,7 +320,7 @@ async fn balance(
     scope(account, as_of, party, None)?;
     let currency = match currency.or(account.rules.fixed_currency.as_deref()) {
         Some(code) => code.to_owned(),
-        None => base_currency(conn, &account.ledger_id).await?,
+        None => ledgers::must_exist(conn, &account.ledger_id).await?.base_currency,
     };
     // Units and base from the same statements, so they describe one moment.
     let scope = scope(account, as_of, party, Some(&currency))?;
@@ -326,11 +336,14 @@ async fn assert_defined(conn: &mut Conn<'_>, code: &str) -> Result<()> {
     Ok(())
 }
 
-async fn base_currency(conn: &mut Conn<'_>, ledger_id: &str) -> Result<String> {
-    match ledgers::find(conn, ledger_id).await? {
-        Some(ledger) => Ok(ledger.base_currency),
-        None => Err(Error::LedgerNotFound(format!("Ledger {ledger_id} does not exist; it may have been purged."))),
-    }
+/// The account as stored: the value passed in may be older than a change of its sign, or of another database.
+async fn stored(conn: &mut Conn<'_>, account: &Account) -> Result<Account> {
+    accounts::find(conn, &account.id, Lock::None).await?.ok_or_else(|| {
+        Error::LedgerNotFound(format!(
+            "Account {} of ledger {} is not in this database; the ledger may have been purged.",
+            account.code, account.ledger_id
+        ))
+    })
 }
 
 async fn base_balance(

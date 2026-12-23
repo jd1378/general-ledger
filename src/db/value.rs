@@ -224,6 +224,7 @@ mod pg {
     pub(in crate::db) fn postgres(values: &[Val<'_>]) -> Result<PgArguments> {
         let mut args = PgArguments::default();
         for value in values {
+            refuse_nul(value)?;
             match *value {
                 Val::Id(v) => args.add(Id(v)),
                 Val::OptId(v) => args.add(v.map(Id)),
@@ -244,6 +245,18 @@ mod pg {
         }
         Ok(args)
     }
+}
+
+/// The server cannot store it and would fail the caller's whole transaction.
+#[cfg(feature = "postgres")]
+fn refuse_nul(value: &Val<'_>) -> Result<()> {
+    let has_nul = match *value {
+        Val::Id(v) | Val::Text(v) => v.contains('\0'),
+        Val::OptId(v) | Val::OptText(v) => v.is_some_and(|v| v.contains('\0')),
+        Val::Ids(v) | Val::Texts(v) => v.iter().any(|v| v.contains('\0')),
+        _ => false,
+    };
+    if has_nul { Err(Error::InvalidArgument("A text contains a NUL byte.".into())) } else { Ok(()) }
 }
 
 /// Cut, not rounded: a time in the future would look like a later write.

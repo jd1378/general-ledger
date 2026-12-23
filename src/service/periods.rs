@@ -8,6 +8,7 @@ use jiff::ToSpan as _;
 use jiff::civil::Date;
 
 use super::accounting::Accounting;
+use super::ids::IDS;
 use crate::db::{Conn, ledgers, periods};
 use crate::domain::calendar::PeriodCalendar;
 use crate::domain::dates;
@@ -39,6 +40,22 @@ pub(crate) fn assert_storable_year(calendar: &dyn PeriodCalendar, fiscal_year: &
 /// The day before an exclusive end.
 pub(super) fn last_day(end: Date) -> Result<Date> {
     end.yesterday().map_err(|_| Error::InvalidArgument(format!("Expected a Y-m-d date (got {end}).")))
+}
+
+/// The bounds of a period, checked against its key. A calendar of the application that gives the last day as the end, say,
+/// would count that day's entries twice, and a walk from period to period would never end.
+fn checked_bounds(calendar: &dyn PeriodCalendar, key: &str) -> Result<(Date, Date)> {
+    let (start, end) = calendar.bounds(key)?;
+    let holds = |day: Date| calendar.key(day).is_ok_and(|other| other == key);
+    let first = holds(start) && !start.yesterday().is_ok_and(holds);
+    let last = end.yesterday().is_ok_and(holds) && !holds(end);
+    if start < end && first && last {
+        return Ok((start, end));
+    }
+    Err(Error::Configuration(format!(
+        "The calendar gives {start} to {end} as the bounds of period {key}. They must be its first day and the day after its \
+         last one, and its key() must give {key} for exactly the days between."
+    )))
 }
 
 impl Accounting {
@@ -91,7 +108,7 @@ impl Accounting {
             if key == last {
                 return Ok(());
             }
-            key = calendar.key(calendar.bounds(&key)?.1)?;
+            key = calendar.key(checked_bounds(calendar.as_ref(), &key)?.1)?;
         }
     }
 
@@ -148,9 +165,9 @@ impl Accounting {
         let calendar = self.calendar(ledger)?;
         let fiscal_year = calendar.fiscal_year(key)?;
         assert_storable_year(calendar.as_ref(), &fiscal_year)?;
-        let (starts_on, ends_before) = calendar.bounds(key)?;
+        let (starts_on, ends_before) = checked_bounds(calendar.as_ref(), key)?;
         let new = periods::NewPeriod {
-            id: &self.ids.next()?,
+            id: &IDS.next()?,
             ledger_id: &ledger.id,
             key,
             fiscal_year: &fiscal_year,
@@ -164,7 +181,7 @@ impl Accounting {
 
     /// The ledger's period with this key, or `None` when it has no row yet: nothing was posted to it.
     pub async fn period(&self, conn: impl Into<Conn<'_>>, ledger: &Ledger, key: &str) -> Result<Option<Period>> {
-        self.calendar(ledger)?.bounds(key)?; // refuses a malformed key before it reaches the database
+        checked_bounds(self.calendar(ledger)?.as_ref(), key)?; // refuses a malformed key before it reaches the database
         periods::find(&mut conn.into(), &ledger.id, key).await
     }
 
@@ -198,7 +215,7 @@ impl Accounting {
         actor: Option<&Reference>,
     ) -> Result<Period> {
         conn.assert_read_committed("A soft close").await?;
-        self.calendar(ledger)?.bounds(key)?; // refuses a malformed key before it reaches the database
+        checked_bounds(self.calendar(ledger)?.as_ref(), key)?; // refuses a malformed key before it reaches the database
         if let Some(done) = already_in(conn, ledger, key, PeriodStatus::SoftClosed).await? {
             self.assert_after_start(ledger, key)?;
             return Ok(done);
@@ -248,7 +265,7 @@ impl Accounting {
     ) -> Result<Period> {
         conn.assert_read_committed("A reopen").await?;
         self.assert_after_start(ledger, key)?;
-        let start = self.calendar(ledger)?.bounds(key)?.0;
+        let start = checked_bounds(self.calendar(ledger)?.as_ref(), key)?.0;
         // Nothing to reopen: no exclusive lock either (see `already_in`).
         if let Some(open) = already_in(conn, ledger, key, PeriodStatus::Open).await?
             && periods::soft_closed_from(conn, &ledger.id, start).await?.is_empty()
@@ -309,7 +326,7 @@ impl Accounting {
         actor: Option<&Reference>,
     ) -> Result<Period> {
         conn.assert_read_committed("A hard close").await?;
-        self.calendar(ledger)?.bounds(key)?; // as in a soft close
+        checked_bounds(self.calendar(ledger)?.as_ref(), key)?; // as in a soft close
         if let Some(done) = already_in(conn, ledger, key, PeriodStatus::Closed).await? {
             return Ok(done);
         }
@@ -397,7 +414,7 @@ impl Accounting {
 
     /// A period wholly before the books start holds nothing to close, and its row would block later closes.
     fn assert_after_start(&self, ledger: &Ledger, key: &str) -> Result<()> {
-        if self.calendar(ledger)?.bounds(key)?.1 <= ledger.starts_on {
+        if checked_bounds(self.calendar(ledger)?.as_ref(), key)?.1 <= ledger.starts_on {
             return not_closable(format!("Period {key} is before the books start ({}).", ledger.starts_on));
         }
         Ok(())
@@ -428,7 +445,7 @@ impl Accounting {
         let calendar = self.calendar(ledger)?;
         let mut key = calendar.key(ledger.starts_on)?;
         loop {
-            let (start, end) = calendar.bounds(&key)?;
+            let (start, end) = checked_bounds(calendar.as_ref(), &key)?;
             if start >= period.starts_on {
                 return Ok(());
             }

@@ -6,6 +6,7 @@ use super::reference::Reference;
 
 /// Why a transfer row exists. Only `Normal` comes from lines you write.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum TransferKind {
     /// A line as written.
     Normal,
@@ -46,6 +47,7 @@ impl TransferKind {
 
 /// A line with its side decided: signed, debit-positive amounts.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ResolvedLine {
     /// The account's code.
     pub account_code: String,
@@ -93,6 +95,7 @@ impl ResolvedLine {
 
 /// A transfer about to be stored (or shown by a preview). Amounts are never negative.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct PairedTransfer {
     /// The line it debits.
     pub debit: ResolvedLine,

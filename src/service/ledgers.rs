@@ -4,6 +4,7 @@ use jiff::civil::Date;
 use jiff::tz::TimeZone;
 
 use super::accounting::Accounting;
+use super::ids::IDS;
 use crate::db::accounts::{self, Lock};
 use crate::db::{Conn, currencies, entries, ledgers, periods};
 use crate::domain::ledger::Ledger;
@@ -208,7 +209,7 @@ impl Accounting {
             owner.assert_storable("A ledger owner")?;
         }
         let ledger = Ledger {
-            id: self.ids.next()?,
+            id: IDS.next()?,
             name: new.name.clone(),
             owner: new.owner.clone(),
             base_currency: new.base_currency.clone(),

@@ -289,6 +289,19 @@ impl Comparison {
         if actual["error"] == "Database" && unknown.iter().any(|text| says(actual, "driver_message", text)) {
             return Some("a stored type, status or rule that is none is refused");
         }
+        let empty = |v: &Value| match v {
+            Value::Object(fields) => {
+                fields.values().all(|v| *v == 0 || *v == true || v.as_array().is_some_and(Vec::is_empty))
+            }
+            v => *v == 0 || v.as_array().is_some_and(Vec::is_empty),
+        };
+        if php_answered
+            && actual["error"] == "LedgerNotFound"
+            && says(actual, "message", "is not in this database")
+            && empty(expected)
+        {
+            return Some("a report on a ledger that is gone is refused");
+        }
         None
     }
 

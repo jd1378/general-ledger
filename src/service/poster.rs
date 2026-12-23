@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use jiff::civil::Date;
 
 use super::accounting::Accounting;
+use super::ids::IDS;
 use super::sequences::{JOURNAL, assert_series, format_number};
 use crate::db::accounts::{self, Lock};
 use crate::db::balances::{self, Parties, Scope};
@@ -37,7 +38,6 @@ enum Content<'a> {
 struct Posting<'a> {
     source: &'a Reference,
     purpose: &'a str,
-    fingerprint: &'a str,
     reverses: Option<&'a str>,
     date: Date,
     description: &'a str,
@@ -54,12 +54,26 @@ struct Guarded<'a> {
     party: Option<&'a Reference>,
 }
 
+impl Posting<'_> {
+    /// What makes a retry the same posting. A line without a currency is in the ledger's base currency.
+    fn fingerprint(&self, base_currency: &str) -> String {
+        match self.content {
+            Content::Draft(draft) => draft.fingerprint(base_currency),
+            Content::System(entry) => entry.fingerprint(),
+        }
+    }
+}
+
 impl Accounting {
     /// Posts a draft. Idempotent on (ledger, source, purpose): posting the same lines again returns the entry already
     /// written ([`Entry::was_recently_created`] tells which); different lines under the same key are
     /// [`Error::IdempotencyConflict`]. A key stays taken after its entry is reversed: post the correction under another
     /// purpose. A replay returns the stored entry even when it has been reversed since (see
     /// [`reversal_of`](Self::reversal_of) where that matters).
+    ///
+    /// So a key must be one document's alone: give the document its id before posting. With 0 or an empty id for every one
+    /// not saved yet, the second with the same lines counts as a retry of the first and is not posted.
+    /// [`Entry::was_recently_created`] says whether this call wrote the entry.
     ///
     /// An entry is atomic on its own. When it belongs to a source document, post it inside the transaction that saves that
     /// document, so the two commit or roll back together.
@@ -68,7 +82,6 @@ impl Accounting {
         let posting = Posting {
             source: draft.source(),
             purpose: draft.purpose(),
-            fingerprint: &draft.fingerprint(&ledger.base_currency),
             reverses: None,
             date: draft.date(),
             description: draft.description(),
@@ -105,7 +118,6 @@ impl Accounting {
         let posting = Posting {
             source: &entry.source,
             purpose: &entry.purpose,
-            fingerprint: &entry.fingerprint(),
             reverses: entry.reverses_entry_id.as_deref(),
             date: entry.date,
             description: &entry.description,
@@ -250,7 +262,9 @@ impl Accounting {
         after: Option<&Entry>,
         limit: u32,
     ) -> Result<Vec<Entry>> {
-        entries::journal(&mut conn.into(), &ledger.id, dates::range(from, to)?, after, limit).await
+        let (mut conn, range) = (conn.into(), dates::range(from, to)?);
+        ledgers::must_exist(&mut conn, &ledger.id).await?;
+        entries::journal(&mut conn, &ledger.id, range, after, limit).await
     }
 
     /// The entry posted for this document and purpose, or `None`.
@@ -276,9 +290,9 @@ impl Accounting {
     }
 
     async fn post_once(&self, conn: &mut Conn<'_>, ledger: &Ledger, posting: Posting<'_>) -> Result<Entry> {
-        let Posting { source, purpose, fingerprint, .. } = posting;
+        let Posting { source, purpose, .. } = posting;
         if let Some(existing) = entries::find_by_key(conn, &ledger.id, source, purpose).await? {
-            return replay(existing, fingerprint);
+            return replay(conn, ledger, existing, posting).await;
         }
         let mut tx = conn.begin().await?;
         let written = self.write(&mut tx.conn(), &ledger.id, posting).await;
@@ -289,7 +303,7 @@ impl Accounting {
         // Another transaction posted the same key and won the race. Our savepoint (or transaction) is rolled back; answer with
         // the winner.
         if let Some(existing) = entries::find_by_key(conn, &ledger.id, source, purpose).await? {
-            return replay(existing, fingerprint);
+            return replay(conn, ledger, existing, posting).await;
         }
         if let Some(reversed) = posting.reverses
             && let Some(by) = entries::reversal_of(conn, reversed).await?
@@ -362,7 +376,7 @@ impl Accounting {
             description: text::trim(posting.description),
             source: posting.source,
             purpose: posting.purpose,
-            fingerprint: posting.fingerprint,
+            fingerprint: &posting.fingerprint(&ledger.base_currency),
             // At most MAX_TRANSFERS.
             transfer_count: i64::try_from(transfers.len()).unwrap_or(i64::MAX),
             is_adjustment: posting.adjusting,
@@ -491,7 +505,7 @@ impl Accounting {
     /// entry after every revaluation.
     async fn new_entry_id(&self, conn: &mut Conn<'_>, ledger_id: &str, source_type: &str) -> Result<String> {
         let floor = entries::max_id(conn, ledger_id, source_type != REVALUATION_SOURCE).await?;
-        self.ids.next_above(floor.as_deref())
+        IDS.next_above(floor.as_deref())
     }
 
     /// The lines of a draft with their side decided, checked, and balanced by the exchange account. See
@@ -573,14 +587,20 @@ fn assert_description(description: &str) -> Result<()> {
     Ok(())
 }
 
-fn replay(existing: Entry, fingerprint: &str) -> Result<Entry> {
-    if existing.fingerprint != fingerprint {
-        return Err(Error::IdempotencyConflict(format!(
-            "{}#{} ({}) was already posted as entry {} with different lines.",
-            existing.source.kind, existing.source.id, existing.purpose, existing.id
-        )));
+/// The entry posted before, if it is the same one.
+async fn replay(conn: &mut Conn<'_>, ledger: &Ledger, existing: Entry, posting: Posting<'_>) -> Result<Entry> {
+    if existing.fingerprint == posting.fingerprint(&ledger.base_currency) {
+        return Ok(existing);
     }
-    Ok(existing)
+    // The base currency may have changed since the caller loaded the ledger; the entry was written with the stored one.
+    let stored = ledgers::find(conn, &ledger.id).await?;
+    if stored.is_some_and(|ledger| existing.fingerprint == posting.fingerprint(&ledger.base_currency)) {
+        return Ok(existing);
+    }
+    Err(Error::IdempotencyConflict(format!(
+        "{}#{} ({}) was already posted as entry {} with different lines.",
+        existing.source.kind, existing.source.id, existing.purpose, existing.id
+    )))
 }
 
 /// The stored transfers of an entry with their sides swapped.

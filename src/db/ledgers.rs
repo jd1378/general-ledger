@@ -28,6 +28,13 @@ pub(crate) async fn find(conn: &mut Conn<'_>, id: &str) -> Result<Option<Ledger>
     conn.fetch_optional(sql, &[Val::Id(id)]).await?.as_ref().map(read).transpose()
 }
 
+/// The ledger as stored. For what would otherwise answer with zeros: a ledger that was purged, or one of another database.
+pub(crate) async fn must_exist(conn: &mut Conn<'_>, id: &str) -> Result<Ledger> {
+    find(conn, id)
+        .await?
+        .ok_or_else(|| Error::LedgerNotFound(format!("Ledger {id} is not in this database; it may have been purged.")))
+}
+
 pub(crate) async fn all(conn: &mut Conn<'_>) -> Result<Vec<Ledger>> {
     let sql = format!("select {COLUMNS} from accounting_ledgers order by id");
     conn.fetch_all(sql, &[]).await?.iter().map(read).collect()

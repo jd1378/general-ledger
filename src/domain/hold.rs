@@ -17,6 +17,7 @@ fn refuse<T>(message: String) -> Result<T> {
 
 /// Where the hold of a document stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum HoldStatus {
     /// Placed: the money is set aside.
     Held,
@@ -148,6 +149,9 @@ fn assert_holds(source: &Reference, from: &Account, held_in: &Account) -> Result
 /// A hold that was placed, as its outcome takes it out.
 #[derive(Debug, Clone)]
 pub(crate) struct Held {
+    /// The date of the placement. The outcome is not dated before it, even when this host's clock is behind: between the
+    /// two dates the held account would be below zero.
+    pub(crate) placed_on: Date,
     /// The held document.
     pub(crate) source: Reference,
     /// Where the money came from, and whose it was, as stored.
@@ -187,10 +191,16 @@ impl Held {
         };
         let paid = line(paid_from, self.amount, None, Some(&self.currency), paid_base_amount, "Settled");
         let restates = vec![self.held_in.code.clone()];
-        let draft =
-            draft(&self.source, HOLD_END_PURPOSE, today, description.unwrap_or("Hold settled"), actor, restates)?
-                .decrease(self.held_line("Settled"))?
-                .decrease(paid)?;
+        let draft = draft(
+            &self.source,
+            HOLD_END_PURPOSE,
+            today.max(self.placed_on),
+            description.unwrap_or("Hold settled"),
+            actor,
+            restates,
+        )?
+        .decrease(self.held_line("Settled"))?
+        .decrease(paid)?;
         let Some((carried, paid)) = self.base_amount.zip(paid_base_amount) else {
             return Ok(draft);
         };
@@ -210,9 +220,15 @@ impl Held {
         actor: Option<&Reference>,
     ) -> Result<EntryDraft> {
         let restates = vec![self.held_in.code.clone(), self.from.code.clone()];
-        let draft =
-            draft(&self.source, HOLD_END_PURPOSE, today, description.unwrap_or("Hold released"), actor, restates)?
-                .decrease(self.held_line("Released"))?;
+        let draft = draft(
+            &self.source,
+            HOLD_END_PURPOSE,
+            today.max(self.placed_on),
+            description.unwrap_or("Hold released"),
+            actor,
+            restates,
+        )?
+        .decrease(self.held_line("Released"))?;
         let party = self.party.clone();
         Ok(draft.increase_stored(&self.from, self.amount, party, &self.currency, self.base_amount, "Released"))
     }

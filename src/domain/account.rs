@@ -72,6 +72,7 @@ impl AccountType {
 /// Whether rows on an account name a party: the customer, user or supplier a row belongs to. "User USDT balances" is one
 /// account; the party says which user's share a row is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
 pub enum PartyRule {
     /// A party is refused (most accounts): a stray party is a mistake.
     #[default]

@@ -210,15 +210,27 @@ impl Conn<'_> {
     }
 
     pub(crate) async fn execute(&mut self, sql: impl Into<Sql>, args: &[Val<'_>]) -> Result<u64> {
-        let sql = sql_str(sql.into());
+        self.run(sql.into(), args, true).await
+    }
+
+    /// As [`execute`](Self::execute), for a statement whose text depends on the size of the input. PostgreSQL would keep a
+    /// plan of up to 4 MB for each of the last 100 texts, per connection.
+    pub(crate) async fn execute_once(&mut self, sql: impl Into<Sql>, args: &[Val<'_>]) -> Result<u64> {
+        self.run(sql.into(), args, false).await
+    }
+
+    async fn run(&mut self, sql: Sql, args: &[Val<'_>], keep_prepared: bool) -> Result<u64> {
+        let sql = sql_str(sql);
         Ok(match self {
             #[cfg(feature = "postgres")]
             Self::Postgres(c) => {
-                sqlx::query_with::<Postgres, _>(sql, value::postgres(args)?).execute(&mut **c).await?.rows_affected()
+                let query = sqlx::query_with::<Postgres, _>(sql, value::postgres(args)?).persistent(keep_prepared);
+                query.execute(&mut **c).await?.rows_affected()
             }
             #[cfg(feature = "sqlite")]
             Self::Sqlite(c) => {
-                sqlx::query_with::<Sqlite, _>(sql, value::sqlite(args)?).execute(&mut **c).await?.rows_affected()
+                let query = sqlx::query_with::<Sqlite, _>(sql, value::sqlite(args)?).persistent(keep_prepared);
+                query.execute(&mut **c).await?.rows_affected()
             }
         })
     }
