@@ -15,7 +15,8 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 - A date before the Persian calendar is refused with "The Persian calendar starts on 0622-03-21", the first day both packages take. The PHP package's text says 0622-03-22. This changes the text that `a_date_before_the_persian_calendar_is_named_as_the_reason` looks for.
 - A series has no NUL byte, also the one that numbers entries (`Config::numbering_series`), and neither has a new name of a currency. PHP does not check these two; PostgreSQL then cuts the text there. Test: `a_nul_byte_is_refused_where_the_php_package_takes_it`.
 - The names of timezones are those of the tz database the application runs with, spelled exactly, with an area ("Europe/Berlin") or "UTC". PHP takes the names its own copy lists and leaves out some old aliases, which this crate takes.
-- `meta` is an object. PHP also takes a list.
+- `Holds::status()` refuses a document whose type or key has a NUL byte, as the other calls on a hold do. PHP does not check it there: on PostgreSQL its driver cuts the text at that byte, so the answer is about another document. Test: `a_nul_byte_is_refused_wherever_text_is_stored_or_looked_up`.
+- `meta` is an object. PHP also takes a list. The crate stores its keys in alphabetical order, PHP in the order given. No fingerprint covers `meta`.
 - `Holds::place()` reads its two accounts as they are stored, also when it is given an `Account`. PHP looks at the rules of the model it was given.
 - `update_account()` and `update_ledger()` apply a change to the row as it is after the wait for its lock. PHP writes the changed columns of a model that may have been read earlier.
 - Persian dates follow the calendar of ICU 76, like PHP built with it. ICU 77 and later place some leap years differently from about the year 1502 on.
