@@ -1,0 +1,9 @@
+//! Pure rules and types: no SQL, no I/O.
+
+pub(crate) mod allocation;
+pub(crate) mod calendar;
+pub(crate) mod dates;
+pub(crate) mod ints;
+pub(crate) mod pairer;
+pub(crate) mod reference;
+pub(crate) mod text;
