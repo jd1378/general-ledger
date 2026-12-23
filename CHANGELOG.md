@@ -22,4 +22,4 @@ First version.
 - `verify()` for the books, with checks of your own.
 - Gapless numbers for entries and for your documents.
 - PostgreSQL 15 or newer with triggers that guard the tables, and SQLite with foreign keys.
-- The same tables as the PHP package jd1378/laravel-accounting 1.0.
+- The same tables as the PHP package jd1378/laravel-accounting, 1.0 and 1.1, and the rules of 1.1.

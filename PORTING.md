@@ -4,7 +4,7 @@ Every test function of the PHP package, and the Rust test that asserts the same.
 
 Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 
-The PHP package here is 1.0.0 with the changes its changelog lists under "Unreleased". Version 1.0.0 itself differs in more: those changes took over most of what this port did otherwise.
+The PHP package here is 1.1.0. Version 1.0.0 differs in more: 1.1.0 took over most of what this port did otherwise.
 
 ## Deliberate differences
 
