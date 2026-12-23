@@ -132,14 +132,14 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 
 | test | in | note |
 | --- | --- | --- |
-| entries_and_transfers_cannot_change | open |  |
-| journal_rows_are_never_created_through_eloquent | open |  |
-| a_currency_created_through_eloquent_is_checked_like_a_defined_one | open |  |
-| an_account_type_never_changes | open |  |
-| posting_rules_of_a_used_account_are_fixed | open |  |
-| identity_and_rule_changes_lock_their_row_until_they_commit | open |  |
-| an_account_can_be_renamed | open |  |
-| a_rollback_outside_tests_does_not_erase_the_books | open |  |
+| entries_and_transfers_cannot_change | not ported | no call changes or deletes a stored entry or transfer, and `Entry` and `Transfer` are plain values. Around the crate: `entries_and_transfers_are_append_only` in `tests/postgres_guards.rs` |
+| journal_rows_are_never_created_through_eloquent | not ported | no public call takes a row to insert: entries, transfers and certificates are only written by posting and closing |
+| a_currency_created_through_eloquent_is_checked_like_a_defined_one | `tests/immutability.rs` | through `define_currency()`, the only way to create one; negative and non-numeric decimals cannot be written (`u8`) |
+| an_account_type_never_changes | not ported | `AccountChange` cannot change a type. Around the crate: `identities_are_frozen` in `tests/postgres_guards.rs` |
+| posting_rules_of_a_used_account_are_fixed | `tests/immutability.rs` |  |
+| identity_and_rule_changes_lock_their_row_until_they_commit | `tests/immutability.rs` | PostgreSQL only: SQLite has no row locks, and its write transactions start with BEGIN IMMEDIATE |
+| an_account_can_be_renamed | `tests/immutability.rs` |  |
+| a_rollback_outside_tests_does_not_erase_the_books | not ported | Laravel only: the crate has no call that drops its tables |
 
 ## tests/Feature/InputTest.php
 
@@ -281,88 +281,88 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 
 | test | in | note |
 | --- | --- | --- |
-| entries_and_transfers_are_append_only | open |  |
-| every_row_is_balanced_by_construction | open |  |
-| an_entry_missing_a_transfer_fails_at_commit | open |  |
-| a_complete_raw_entry_is_accepted | open |  |
-| transfers_cannot_be_added_to_a_committed_entry | open |  |
-| rows_stay_in_their_ledger_and_on_their_entry_date | open |  |
-| account_rules_are_enforced_on_raw_transfers | open |  |
-| an_exact_type_overload_does_not_replace_a_guard_helper | open |  |
-| the_side_guard_finds_its_account_by_index | open |  |
-| a_reversal_of_a_reversal_is_impossible | open |  |
-| nothing_is_written_behind_a_close | open |  |
-| a_closed_period_never_reopens | open |  |
-| an_open_period_with_a_close_record_cannot_be_deleted | open |  |
-| a_closed_period_certificate_cannot_be_forged | open |  |
-| a_stale_snapshot_cannot_overdraw_a_wallet | open |  |
-| identities_are_frozen | open |  |
-| purge_erases_a_whole_ledger_and_nothing_else | open |  |
-| an_open_posting_holds_the_ledger_lock_until_it_commits | open |  |
-| a_running_close_blocks_a_raw_backdated_insert | open |  |
-| withdrawals_from_one_wallet_wait_for_each_other_but_not_for_other_wallets | open |  |
-| an_open_posting_blocks_the_real_close | open |  |
-| an_idempotent_close_does_not_wait_for_postings | open |  |
-| a_running_close_blocks_a_real_posting | open |  |
-| two_workers_posting_the_same_key_converge_on_one_entry | open |  |
-| a_reversal_racing_another_reversal_is_refused_cleanly | open |  |
-| first_postings_of_a_year_with_different_settings_wait_for_each_other | open |  |
-| postings_of_one_year_wait_for_each_other_only_when_numbered | open |  |
-| a_first_posting_that_commits_midway_still_numbers_the_next_one | open |  |
-| a_reversal_holds_the_ledger_before_it_chooses_its_date | open |  |
+| entries_and_transfers_are_append_only | `tests/postgres_guards.rs` | PostgreSQL only |
+| every_row_is_balanced_by_construction | `tests/postgres_guards.rs` | PostgreSQL only |
+| an_entry_missing_a_transfer_fails_at_commit | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_complete_raw_entry_is_accepted | `tests/postgres_guards.rs` |  |
+| transfers_cannot_be_added_to_a_committed_entry | `tests/postgres_guards.rs` | PostgreSQL only |
+| rows_stay_in_their_ledger_and_on_their_entry_date | `tests/postgres_guards.rs` |  |
+| account_rules_are_enforced_on_raw_transfers | `tests/postgres_guards.rs` | PostgreSQL only |
+| an_exact_type_overload_does_not_replace_a_guard_helper | `tests/postgres_guards.rs` | PostgreSQL only |
+| the_side_guard_finds_its_account_by_index | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_reversal_of_a_reversal_is_impossible | `tests/postgres_guards.rs` |  |
+| nothing_is_written_behind_a_close | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_closed_period_never_reopens | `tests/postgres_guards.rs` | PostgreSQL only |
+| an_open_period_with_a_close_record_cannot_be_deleted | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_closed_period_certificate_cannot_be_forged | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_stale_snapshot_cannot_overdraw_a_wallet | `tests/postgres_guards.rs` | PostgreSQL only |
+| identities_are_frozen | `tests/postgres_guards.rs` | PostgreSQL only |
+| purge_erases_a_whole_ledger_and_nothing_else | `tests/postgres_guards.rs` | the purge flag is PostgreSQL only |
+| an_open_posting_holds_the_ledger_lock_until_it_commits | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_running_close_blocks_a_raw_backdated_insert | `tests/postgres_guards.rs` | PostgreSQL only |
+| withdrawals_from_one_wallet_wait_for_each_other_but_not_for_other_wallets | `tests/postgres_guards.rs` | PostgreSQL only |
+| an_open_posting_blocks_the_real_close | `tests/postgres_guards.rs` | PostgreSQL only |
+| an_idempotent_close_does_not_wait_for_postings | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_running_close_blocks_a_real_posting | `tests/postgres_guards.rs` | PostgreSQL only |
+| two_workers_posting_the_same_key_converge_on_one_entry | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_reversal_racing_another_reversal_is_refused_cleanly | `tests/postgres_guards.rs` | PostgreSQL only |
+| first_postings_of_a_year_with_different_settings_wait_for_each_other | `tests/postgres_guards.rs` | PostgreSQL only |
+| postings_of_one_year_wait_for_each_other_only_when_numbered | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_first_posting_that_commits_midway_still_numbers_the_next_one | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_reversal_holds_the_ledger_before_it_chooses_its_date | `tests/postgres_guards.rs` | PostgreSQL only |
 | a_year_end_close_holds_its_retained_earnings_account | open |  |
-| a_serialization_failure_is_retried_by_the_documented_loop | open |  |
-| adding_a_child_account_does_not_scan_every_ledgers_accounts | open |  |
-| the_documented_application_role_can_run_the_books | open |  |
-| the_row_constraints_hold_without_the_package | open |  |
-| truncate_is_refused | open |  |
-| a_raw_close_needs_exactly_the_certificate_rows_of_its_period | open |  |
-| a_stray_certificate_row_does_not_block_the_close | open |  |
-| an_entry_cannot_reverse_another_ledgers_entry | open |  |
-| period_rows_tile_time | open |  |
-| a_purge_refuses_new_rows_in_its_ledger | open |  |
-| counters_currencies_and_certificates_stay_sane | open |  |
-| a_close_runs_under_read_committed_only | open |  |
-| a_posting_whose_period_closed_after_its_snapshot_fails_to_serialize | open |  |
-| a_raw_close_waits_for_an_open_posting | open |  |
-| a_posting_share_locks_the_accounts_it_reads_rules_from | open |  |
-| reparenting_share_locks_the_ancestors | open |  |
-| the_first_balance_lock_of_a_wallet_serializes_under_repeatable_read | open |  |
+| a_serialization_failure_is_retried_by_the_documented_loop | `tests/postgres_guards.rs` | PostgreSQL only; the loop of README.md |
+| adding_a_child_account_does_not_scan_every_ledgers_accounts | `tests/postgres_guards.rs` | PostgreSQL only |
+| the_documented_application_role_can_run_the_books | `tests/postgres_guards.rs` | PostgreSQL only; the grants of SECURITY.md |
+| the_row_constraints_hold_without_the_package | `tests/postgres_guards.rs` | SQLite has the unique keys only; the checks and triggers are tested on PostgreSQL |
+| truncate_is_refused | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_raw_close_needs_exactly_the_certificate_rows_of_its_period | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_stray_certificate_row_does_not_block_the_close | `tests/postgres_guards.rs` |  |
+| an_entry_cannot_reverse_another_ledgers_entry | `tests/postgres_guards.rs` |  |
+| period_rows_tile_time | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_purge_refuses_new_rows_in_its_ledger | `tests/postgres_guards.rs` | PostgreSQL only |
+| counters_currencies_and_certificates_stay_sane | `tests/postgres_guards.rs` | the currency part on both, the rest needs a trigger |
+| a_close_runs_under_read_committed_only | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_posting_whose_period_closed_after_its_snapshot_fails_to_serialize | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_raw_close_waits_for_an_open_posting | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_posting_share_locks_the_accounts_it_reads_rules_from | `tests/postgres_guards.rs` | PostgreSQL only |
+| reparenting_share_locks_the_ancestors | `tests/postgres_guards.rs` | PostgreSQL only |
+| the_first_balance_lock_of_a_wallet_serializes_under_repeatable_read | `tests/postgres_guards.rs` | PostgreSQL only |
 | a_revaluation_writes_a_new_version_of_the_ledger_row | open |  |
-| a_counter_committed_after_the_snapshot_is_never_number_zero | open |  |
+| a_counter_committed_after_the_snapshot_is_never_number_zero | `tests/postgres_guards.rs` | PostgreSQL only |
 | a_hold_outcome_locks_the_placement | open |  |
-| a_period_keeps_its_bounds_and_never_reopens_behind_a_close | open |  |
-| a_reversal_row_must_name_what_it_reverses_is_not_a_reversal | open |  |
-| a_purge_after_a_posting_in_one_transaction_commits | open |  |
-| counters_only_move_forward | open |  |
-| a_transfer_seq_outside_its_entry_is_refused | open |  |
-| racing_overlapping_periods_cannot_both_commit | open |  |
+| a_period_keeps_its_bounds_and_never_reopens_behind_a_close | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_reversal_row_must_name_what_it_reverses_is_not_a_reversal | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_purge_after_a_posting_in_one_transaction_commits | `tests/postgres_guards.rs` |  |
+| counters_only_move_forward | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_transfer_seq_outside_its_entry_is_refused | `tests/postgres_guards.rs` | PostgreSQL only |
+| racing_overlapping_periods_cannot_both_commit | `tests/postgres_guards.rs` | PostgreSQL only |
 | hold_outcomes_need_read_committed | open |  |
-| a_reversal_racing_one_with_another_date_is_refused | open |  |
-| a_revaluation_committed_while_a_reversal_waits_blocks_it | open |  |
-| a_posting_share_locks_the_exchange_account_it_checks | open |  |
-| the_purge_flag_erases_whole_ledgers_only | open |  |
-| clearing_the_purge_flag_before_commit_does_not_free_a_certificate_row | open |  |
-| close_and_reopen_records_are_written_by_their_transitions_only | open |  |
-| a_raw_transition_is_not_credited_to_the_previous_actor | open |  |
-| accounts_are_never_deleted_and_a_moved_subtree_counts_toward_the_depth_limit | open |  |
-| a_purge_waits_for_an_open_posting_and_erases_it_too | open |  |
-| certificate_writes_wait_for_a_close_in_flight | open |  |
-| a_raw_soft_close_waits_for_an_open_posting | open |  |
-| a_raw_reopen_waits_for_a_close_in_flight | open |  |
-| guard_functions_ignore_tables_that_shadow_theirs | open |  |
-| the_migrations_roll_back_and_apply_again | open |  |
-| a_repeatable_read_posting_behind_a_later_hard_close_fails_to_serialize | open |  |
-| a_repeatable_read_posting_behind_a_later_raw_soft_close_fails_to_serialize | open |  |
-| account_rules_and_ledger_identity_change_under_read_committed_only | open |  |
-| a_period_is_created_under_read_committed_only | open |  |
-| an_entry_records_the_time_it_was_written_not_its_transaction_start | open |  |
-| recorded_times_keep_microseconds_so_later_numbers_get_later_times | open |  |
-| every_guard_function_pins_its_search_path | open |  |
-| ledger_settings_are_guarded_by_the_database_too | open |  |
-| never_negative_turns_on_after_use_but_not_off | open |  |
-| preparing_periods_waits_for_the_ledger_before_the_period_lock | open |  |
-| verify_finds_breaches_planted_past_the_triggers | open |  |
+| a_reversal_racing_one_with_another_date_is_refused | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_revaluation_committed_while_a_reversal_waits_blocks_it | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_posting_share_locks_the_exchange_account_it_checks | `tests/postgres_guards.rs` | PostgreSQL only |
+| the_purge_flag_erases_whole_ledgers_only | `tests/postgres_guards.rs` | PostgreSQL only |
+| clearing_the_purge_flag_before_commit_does_not_free_a_certificate_row | `tests/postgres_guards.rs` | PostgreSQL only |
+| close_and_reopen_records_are_written_by_their_transitions_only | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_raw_transition_is_not_credited_to_the_previous_actor | `tests/postgres_guards.rs` | PostgreSQL only |
+| accounts_are_never_deleted_and_a_moved_subtree_counts_toward_the_depth_limit | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_purge_waits_for_an_open_posting_and_erases_it_too | `tests/postgres_guards.rs` | PostgreSQL only |
+| certificate_writes_wait_for_a_close_in_flight | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_raw_soft_close_waits_for_an_open_posting | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_raw_reopen_waits_for_a_close_in_flight | `tests/postgres_guards.rs` | PostgreSQL only |
+| guard_functions_ignore_tables_that_shadow_theirs | `tests/postgres_guards.rs` | PostgreSQL only |
+| the_migrations_roll_back_and_apply_again | `tests/postgres_guards.rs` | PostgreSQL only; the crate has no call that drops the schema, so what rolls back is the transaction that installed it |
+| a_repeatable_read_posting_behind_a_later_hard_close_fails_to_serialize | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_repeatable_read_posting_behind_a_later_raw_soft_close_fails_to_serialize | `tests/postgres_guards.rs` | PostgreSQL only |
+| account_rules_and_ledger_identity_change_under_read_committed_only | `tests/postgres_guards.rs` | PostgreSQL only |
+| a_period_is_created_under_read_committed_only | `tests/postgres_guards.rs` | PostgreSQL only |
+| an_entry_records_the_time_it_was_written_not_its_transaction_start | `tests/postgres_guards.rs` | PostgreSQL only |
+| recorded_times_keep_microseconds_so_later_numbers_get_later_times | `tests/postgres_guards.rs` | PostgreSQL only |
+| every_guard_function_pins_its_search_path | `tests/postgres_guards.rs` | PostgreSQL only |
+| ledger_settings_are_guarded_by_the_database_too | `tests/postgres_guards.rs` | PostgreSQL only |
+| never_negative_turns_on_after_use_but_not_off | `tests/postgres_guards.rs` | PostgreSQL only |
+| preparing_periods_waits_for_the_ledger_before_the_period_lock | `tests/postgres_guards.rs` | PostgreSQL only |
+| verify_finds_breaches_planted_past_the_triggers | `tests/postgres_guards.rs` | PostgreSQL only |
 
 ## tests/Feature/PostingTest.php
 
