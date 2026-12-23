@@ -4,6 +4,7 @@ mod common;
 
 use std::time::Duration;
 
+use common::sql_log::listen;
 use common::{Ctx, assert_refused, db_tests, postgres_tests, sale};
 use general_ledger::{AccountChange, LedgerChange, PartyRule};
 
@@ -40,9 +41,34 @@ async fn until_waiting(db: &mut common::TestDb, application: &str) {
     }
 }
 
+/// Asserts that a change reads the row it checks with a lock, in the transaction that then writes it. (sqlx sends BEGIN
+/// with the first statement and does not log it.)
+#[track_caller]
+fn assert_locked_until_commit(sql: &[String], table: &str) {
+    let lock = format!("from {table} where id = $1 for update");
+    let write = format!("update {table} set");
+    let places = [&*lock, &write, "COMMIT"].map(|text| sql.iter().position(|sent| sent.contains(text)));
+    assert!(places.iter().all(Option::is_some) && places.is_sorted(), "{places:?} {sql:#?}");
+}
+
 postgres_tests! {
-    /// A posting share-locks the ledger and its accounts: the check must wait for one in flight and keep new ones out until
-    /// the write commits.
+    /// SQLite needs no such lock: it has one writer.
+    async fn identity_and_rule_changes_lock_their_row_until_they_commit(mut ctx: Ctx) {
+        let cash = ctx.account("1100").await;
+        let Ctx { db, accounting, ledger, .. } = &mut ctx;
+
+        let berlin = LedgerChange::new().timezone("Europe/Berlin");
+        let (changed, sql) = listen(accounting.update_ledger(&mut *db, ledger, &berlin)).await;
+        changed.unwrap();
+        assert_locked_until_commit(&sql, "accounting_ledgers");
+        let guarded = AccountChange::new().never_negative(true);
+        let (changed, sql) = listen(accounting.update_account(&mut *db, &cash, &guarded)).await;
+        changed.unwrap();
+        assert_locked_until_commit(&sql, "accounting_accounts");
+    }
+
+    /// A posting share-locks the ledger and its accounts: the check must wait for one in flight and keep new ones out
+    /// until the write commits.
     async fn a_rule_change_waits_for_a_posting_in_flight_and_then_sees_it(mut ctx: Ctx) {
         let mut other = ctx.db.connect().await;
         let mut watcher = ctx.db.connect().await;
