@@ -31,6 +31,10 @@ pub use domain::ledger::{Currency, Ledger};
 pub use domain::pairer::{PairedTransfer, ResolvedLine, TransferKind};
 pub use domain::period::{Period, PeriodStatus};
 pub use domain::reference::{AsReference, Reference};
+pub use domain::report::{Balance, IncomeStatement, StatementLine, TrialBalance, TrialBalanceRow};
 pub use error::{Error, InsufficientBalance, Result};
 pub use service::accounting::Accounting;
-pub use service::{AccountChange, ChartAccount, LedgerChange, NewLedger, format_number};
+pub use service::{
+    AccountChange, ChartAccount, CheckFuture, Invariant, LedgerChange, NewLedger, Statement, StatementOptions,
+    format_number,
+};

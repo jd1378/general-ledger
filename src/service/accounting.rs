@@ -13,6 +13,7 @@ use crate::domain::calendar::{JalaliMonthlyCalendar, MonthlyCalendar, PeriodCale
 use crate::domain::ledger::Ledger;
 use crate::domain::ulid::UlidGenerator;
 use crate::error::{Error, Result};
+use crate::service::invariants::Invariant;
 
 type BuildCalendar = Arc<dyn Fn(u8) -> Result<Box<dyn PeriodCalendar>> + Send + Sync>;
 
@@ -54,6 +55,7 @@ pub struct Accounting {
     config: Config,
     clock: Arc<dyn Clock>,
     calendars: HashMap<String, BuildCalendar>,
+    pub(super) invariants: Vec<Arc<dyn Invariant>>,
     pub(super) ids: Arc<UlidGenerator>,
 }
 
@@ -77,9 +79,15 @@ impl Default for Accounting {
 impl Accounting {
     /// With these settings, the system's clock and the two calendars of the crate.
     pub fn new(config: Config) -> Self {
-        Self { config, clock: Arc::new(SystemClock), calendars: HashMap::new(), ids: Arc::default() }
-            .with_calendar(MonthlyCalendar::NAME, MonthlyCalendar::new)
-            .with_calendar(JalaliMonthlyCalendar::NAME, JalaliMonthlyCalendar::new)
+        Self {
+            config,
+            clock: Arc::new(SystemClock),
+            calendars: HashMap::new(),
+            invariants: Vec::new(),
+            ids: Arc::default(),
+        }
+        .with_calendar(MonthlyCalendar::NAME, MonthlyCalendar::new)
+        .with_calendar(JalaliMonthlyCalendar::NAME, JalaliMonthlyCalendar::new)
     }
 
     /// Tells the time from `clock`.
@@ -96,6 +104,12 @@ impl Accounting {
         build: impl Fn(u8) -> Result<C> + Send + Sync + 'static,
     ) -> Self {
         self.calendars.insert(name.into(), Arc::new(move |month| Ok(Box::new(build(month)?))));
+        self
+    }
+
+    /// Adds a check of your own to those [`verify`](Accounting::verify) runs. The built-in checks always run.
+    pub fn with_invariant(mut self, invariant: impl Invariant + 'static) -> Self {
+        self.invariants.push(Arc::new(invariant));
         self
     }
 

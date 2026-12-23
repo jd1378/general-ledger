@@ -322,6 +322,7 @@ dependencies = [
 name = "general-ledger"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
  "getrandom",
  "jiff",
  "serde_json",
