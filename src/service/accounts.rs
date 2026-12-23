@@ -221,7 +221,7 @@ async fn assert_valid_parent(conn: &mut Conn<'_>, account: &Account, exists: boo
     let Some(parent_id) = &account.parent_id else {
         return Ok(());
     };
-    let parent = match accounts::find(conn, parent_id, Lock::Shared).await? {
+    let parent = match accounts::rules(conn, parent_id, Lock::Shared).await? {
         Some(parent) if parent.ledger_id == account.ledger_id => parent,
         _ => return invalid("An account's parent must be an account of the same ledger.".into()),
     };
@@ -247,7 +247,7 @@ async fn assert_valid_parent(conn: &mut Conn<'_>, account: &Account, exists: boo
             return too_deep();
         }
         node = match &ancestor.parent_id {
-            Some(id) => accounts::find(conn, id, Lock::Shared).await?,
+            Some(id) => accounts::rules(conn, id, Lock::Shared).await?,
             None => None,
         };
     }
@@ -339,7 +339,7 @@ impl Accounting {
             if let Some(currency) = &row.rules.fixed_currency {
                 currencies::decimals(conn, currency).await?; // an unknown one is refused by name, not by a foreign key
             }
-            let account = match accounts::find_by_code(conn, &ledger.id, &row.code, Lock::None).await? {
+            let account = match accounts::rules_by_code(conn, &ledger.id, &row.code, Lock::None).await? {
                 Some(account) => account,
                 None => {
                     let new = Account {
@@ -376,7 +376,8 @@ impl Accounting {
 
     /// The account with this code; an unknown one is refused.
     pub async fn account(&self, conn: impl Into<Conn<'_>>, ledger: &Ledger, code: &str) -> Result<Account> {
-        find_account(&mut conn.into(), ledger, code).await
+        text::assert_storable(code, "An account code", None)?;
+        accounts::find_by_code(&mut conn.into(), &ledger.id, code).await?.ok_or_else(|| unknown(ledger, code))
     }
 
     /// The ledger's chart, by code.
@@ -454,12 +455,14 @@ impl Accounting {
     }
 }
 
-/// The account with this code in the ledger, or a refusal that names both.
+/// The account with this code in the ledger, without its `meta`, or a refusal that names both.
 pub(crate) async fn find_account(conn: &mut Conn<'_>, ledger: &Ledger, code: &str) -> Result<Account> {
     text::assert_storable(code, "An account code", None)?;
-    accounts::find_by_code(conn, &ledger.id, code, Lock::None)
-        .await?
-        .ok_or_else(|| Error::InvalidEntry(format!("Unknown account {code} in ledger {}.", ledger.id)))
+    accounts::rules_by_code(conn, &ledger.id, code, Lock::None).await?.ok_or_else(|| unknown(ledger, code))
+}
+
+fn unknown(ledger: &Ledger, code: &str) -> Error {
+    Error::InvalidEntry(format!("Unknown account {code} in ledger {}.", ledger.id))
 }
 
 /// In what an existing account differs from its row of the chart.

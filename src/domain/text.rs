@@ -25,7 +25,7 @@ pub(crate) fn trim(value: &str) -> &str {
 }
 
 /// Prints text that may hold what a user chose (a party's key, an account code) as one line of a log: control characters
-/// escaped, so it cannot pass for a line of its own, and cut after [`LONGEST_LINE`](Self::LONGEST_LINE) characters.
+/// escaped, so it cannot pass for a line of its own, and cut after [`LONGEST_LINE`](Self::LONGEST_LINE) printed characters.
 pub(crate) struct OneLine<T>(pub(crate) T);
 
 impl<T> OneLine<T> {
@@ -35,11 +35,19 @@ impl<T> OneLine<T> {
 impl<T: fmt::Display> fmt::Display for OneLine<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let text = self.0.to_string();
-        let mut chars = text.chars();
-        for c in chars.by_ref().take(Self::LONGEST_LINE) {
-            if c.is_control() { write!(f, "{}", c.escape_default())? } else { f.write_char(c)? }
+        let mut left = Self::LONGEST_LINE;
+        for c in text.chars() {
+            let escaped = c.is_control().then(|| c.escape_default());
+            let Some(rest) = left.checked_sub(escaped.as_ref().map_or(1, ExactSizeIterator::len)) else {
+                return f.write_str("...");
+            };
+            left = rest;
+            match escaped {
+                Some(escaped) => write!(f, "{escaped}")?,
+                None => f.write_char(c)?,
+            }
         }
-        if chars.next().is_some() { f.write_str("...") } else { Ok(()) }
+        Ok(())
     }
 }
 
@@ -52,6 +60,7 @@ mod tests {
         assert_eq!("کاربر 7\\nINFO \\u{1b}[2J", OneLine("کاربر 7\nINFO \x1b[2J").to_string());
         assert_eq!("é".repeat(4_000), OneLine("é".repeat(4_000)).to_string());
         assert_eq!("é".repeat(4_000) + "...", OneLine("é".repeat(4_001)).to_string());
+        assert_eq!("\\n".repeat(2_000) + "...", OneLine("\n".repeat(4_000)).to_string());
     }
 
     #[test]

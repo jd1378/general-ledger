@@ -43,7 +43,7 @@ Someone who writes SQL with the application's role on PostgreSQL cannot change o
 - close a period that lies in the future, and so end all posting in that ledger, or set a number counter to its end. Only the owner of the tables can undo these;
 - write rows into the totals of an open period, so that its hard close fails.
 
-`verify()` reports each of these, a close in the future unless `Config::allow_early_close` is on.
+`verify()` reports these, with four exceptions: a close in the future where `Config::allow_early_close` is on, a false year-end close that also copies the document id and the purpose of a real one, a counter of your own documents (`next_number()`), and a balance that was below zero in the past and is not any more.
 
 ## Two roles on PostgreSQL
 

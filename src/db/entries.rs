@@ -290,6 +290,8 @@ pub(crate) struct NewTransfer<'a> {
 /// How many transfers one statement inserts.
 const ROWS_PER_INSERT: usize = 500;
 const COLUMNS_PER_TRANSFER: usize = 17;
+/// Up to this many, the statement stays prepared: that saves a round trip for the usual entry.
+const USUAL_ROWS: usize = 8;
 
 pub(crate) async fn insert_transfers(
     conn: &mut Conn<'_>,
@@ -336,7 +338,11 @@ pub(crate) async fn insert_transfers(
              base_amount, kind, debit_memo, credit_memo) values {}",
             rows.join(", ")
         );
-        conn.execute_once(sql, &args).await?;
+        if chunk.len() <= USUAL_ROWS {
+            conn.execute(sql, &args).await?
+        } else {
+            conn.execute_once(sql, &args).await?
+        };
     }
     Ok(())
 }

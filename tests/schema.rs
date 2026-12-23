@@ -130,6 +130,15 @@ postgres_tests! {
         db.exec(format!("set search_path = {books}; drop schema {empty} cascade; drop role {role}")).await;
     }
 
+    async fn install_names_a_search_path_that_leads_nowhere(mut db: TestDb) {
+        let (books, ..) = names(&mut db).await;
+        db.exec("set search_path = boks").await;
+        let refused = refusal(install(&mut db).await);
+        assert!(refused.contains("names no schema that exists"), "{refused}");
+        db.exec(format!("set search_path = {books}")).await;
+        assert!(install(&mut db).await.unwrap());
+    }
+
     async fn install_takes_a_schema_of_any_name(mut db: TestDb) {
         let (first, ..) = names(&mut db).await;
         for name in ["Books", "Quo te", "a.b", "it's", "say \"x\"", "tenant-1", "$user"] {

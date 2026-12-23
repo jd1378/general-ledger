@@ -72,7 +72,13 @@ async fn books_schema(conn: &mut Conn<'_>) -> Result<Option<String>> {
         return Ok(None);
     }
     let Some(books) = conn.fetch_optional(include_str!("schema/books_postgres.sql"), &[]).await? else {
-        return Ok(Some(conn.fetch_one("select current_schema()::text as name", &[]).await?.text("name")?));
+        let first = conn.fetch_one("select current_schema()::text as name", &[]).await?.opt_text("name")?;
+        return first.map(Some).ok_or_else(|| {
+            Error::Configuration(
+                "The search_path of this connection names no schema that exists: there is nowhere to create the accounting tables."
+                    .into(),
+            )
+        });
     };
     let name = books.text("name")?;
     if !books.bool("usable")? {

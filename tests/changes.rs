@@ -4,8 +4,8 @@
 mod common;
 
 use common::race::{after_waiting, rival};
-use common::{Ctx, assert_refused, db_tests, draft, postgres_tests, sale};
-use general_ledger::{AccountChange, AccountType, ChartAccount, LedgerChange, Reference};
+use common::{Ctx, assert_refused, day, db_tests, draft, postgres_tests, sale};
+use general_ledger::{AccountChange, AccountType, ChartAccount, LedgerChange, Line, NewHold, PartyRule, Reference};
 use serde_json::{Value, json};
 
 /// An object with this many levels.
@@ -145,13 +145,48 @@ db_tests! {
         assert_eq!(entry.id, ctx.post(&deep).await.unwrap().id);
     }
 
-    /// The PHP package takes a `meta` deeper than this crate reads. Postings to that account go on.
-    async fn postings_do_not_depend_on_the_meta_of_an_account(mut ctx: Ctx) {
+    /// The PHP package takes a `meta` deeper than this crate reads. Everything but the account itself goes on.
+    async fn nothing_but_the_account_itself_depends_on_its_meta(mut ctx: Ctx) {
+        ctx.use_exchange_account(Some("7900")).await;
+        ctx.seed(&[
+            ChartAccount::new("1150", "USDT wallet", AccountType::Asset).fixed_currency("USDT").revaluable(),
+            ChartAccount::new("2150", "Users", AccountType::Liability).never_negative(),
+            ChartAccount::new("2160", "Held", AccountType::Liability).parties(PartyRule::Required),
+            ChartAccount::new("7900", "Exchange", AccountType::Revenue),
+        ])
+        .await;
+        let cash = ctx.account("1100").await;
         let deep = format!("{}{{}}{}", r#"{"a":"#.repeat(200), "}".repeat(200));
-        ctx.db.exec(format!("update accounting_accounts set meta = '{deep}' where code = '1100'")).await;
+        ctx.db.exec(format!("update accounting_accounts set meta = '{deep}'")).await;
+        assert!(ctx.accounting.account(&mut ctx.db, &ctx.ledger, "1100").await.is_err());
+
         let entry = ctx.post(&sale("S1", 1, "2026-01-10")).await.unwrap();
         ctx.reverse(&entry, "test").await.unwrap();
-        assert_eq!(0, ctx.count("accounting_accounts where meta is null and code = '1100'").await);
+        ctx.post(&sale("S2", 500, "2026-01-10")).await.unwrap();
+        let swap = draft("swap", "1", "convert", "2026-01-11", "Buy USDT")
+            .increase(Line::new("1150", 90).currency("USDT").base_amount(100))
+            .and_then(|d| d.decrease(("1100", 100)))
+            .unwrap();
+        ctx.post(&swap).await.unwrap();
+        let deposit = draft("dep", "1", "deposit", "2026-01-12", "Deposit");
+        ctx.post(&deposit.increase(("1100", 60)).and_then(|d| d.increase(("2150", 60))).unwrap()).await.unwrap();
+        for payout in [Reference::new("payout", 1), Reference::new("payout", 2)] {
+            let holds = ctx.accounting.holds(&ctx.ledger);
+            holds.place(&mut ctx.db, &payout, &NewHold::new("2150", "2160", 20)).await.unwrap();
+            match payout.id.as_str() {
+                "1" => holds.settle(&mut ctx.db, &payout, "1100", None, None, None).await.unwrap(),
+                _ => holds.release(&mut ctx.db, &payout, None, None).await.unwrap(),
+            };
+        }
+        let Ctx { db, accounting, ledger, .. } = &mut ctx;
+        accounting.revalue(&mut *db, ledger, day("2026-03-14"), |_, _, units| Ok(units * 2), None).await.unwrap().unwrap();
+        assert!(accounting.trial_balance(&mut *db, ledger, None).await.unwrap().is_balanced().unwrap());
+        assert_eq!(440, accounting.base_balance(&mut *db, &cash, None, None).await.unwrap());
+        ctx.freeze_at("2027-01-05 10:00:00");
+        ctx.close_year("2026", "3900").await.unwrap().unwrap();
+        ctx.hard_close("2026-01").await.unwrap();
+        assert_eq!([""; 0], ctx.breaches().await[..]);
+        assert_eq!(0, ctx.count("accounting_accounts where meta is null").await);
     }
 
     async fn a_change_of_an_account_leaves_its_meta_as_it_is(mut ctx: Ctx) {

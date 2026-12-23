@@ -20,7 +20,7 @@ macro_rules! columns {
     };
 }
 const COLUMNS: &str = columns!("meta");
-/// For postings: they need the rules, and must not depend on what the application keeps in `meta`.
+/// For whoever needs only the rules: a posting or a report must not depend on what the application keeps in `meta`.
 const WITHOUT_META: &str = columns!("null");
 
 fn read(row: &Row) -> Result<Account> {
@@ -69,22 +69,39 @@ fn lock_clause(conn: &Conn<'_>, lock: Lock) -> &'static str {
     }
 }
 
+/// The whole account, to show or to change it.
 pub(crate) async fn find(conn: &mut Conn<'_>, id: &str, lock: Lock) -> Result<Option<Account>> {
-    let sql = format!("select {COLUMNS} from accounting_accounts where id = $1{}", lock_clause(conn, lock));
-    conn.fetch_optional(sql, &[Val::Id(id)]).await?.as_ref().map(read).transpose()
+    by_key(conn, COLUMNS, "id = $1", &[Val::Id(id)], lock).await
 }
 
-pub(crate) async fn find_by_code(
+pub(crate) async fn find_by_code(conn: &mut Conn<'_>, ledger_id: &str, code: &str) -> Result<Option<Account>> {
+    by_key(conn, COLUMNS, "ledger_id = $1 and code = $2", &[Val::Id(ledger_id), Val::Text(code)], Lock::None).await
+}
+
+/// The account without its `meta`.
+pub(crate) async fn rules(conn: &mut Conn<'_>, id: &str, lock: Lock) -> Result<Option<Account>> {
+    by_key(conn, WITHOUT_META, "id = $1", &[Val::Id(id)], lock).await
+}
+
+/// The account without its `meta`.
+pub(crate) async fn rules_by_code(
     conn: &mut Conn<'_>,
     ledger_id: &str,
     code: &str,
     lock: Lock,
 ) -> Result<Option<Account>> {
-    let sql = format!(
-        "select {COLUMNS} from accounting_accounts where ledger_id = $1 and code = $2{}",
-        lock_clause(conn, lock)
-    );
-    conn.fetch_optional(sql, &[Val::Id(ledger_id), Val::Text(code)]).await?.as_ref().map(read).transpose()
+    by_key(conn, WITHOUT_META, "ledger_id = $1 and code = $2", &[Val::Id(ledger_id), Val::Text(code)], lock).await
+}
+
+async fn by_key(
+    conn: &mut Conn<'_>,
+    columns: &str,
+    condition: &str,
+    args: &[Val<'_>],
+    lock: Lock,
+) -> Result<Option<Account>> {
+    let sql = format!("select {columns} from accounting_accounts where {condition}{}", lock_clause(conn, lock));
+    conn.fetch_optional(sql, args).await?.as_ref().map(read).transpose()
 }
 
 /// The accounts with these codes, share-locked: a concurrent change of an account's rules waits for this posting. By
@@ -113,9 +130,9 @@ pub(crate) async fn all(conn: &mut Conn<'_>, ledger_id: &str) -> Result<Vec<Acco
     conn.fetch_all(sql, &[Val::Id(ledger_id)]).await?.iter().map(read).collect()
 }
 
-/// These accounts, by id.
+/// These accounts, by id, without their `meta`.
 pub(crate) async fn by_id(conn: &mut Conn<'_>, ids: &[String]) -> Result<BTreeMap<String, Account>> {
-    let sql = format!("select {COLUMNS} from accounting_accounts where {}", conn.any("id", 1));
+    let sql = format!("select {WITHOUT_META} from accounting_accounts where {}", conn.any("id", 1));
     let rows = conn.fetch_all(sql, &[Val::Ids(ids)]).await?;
     rows.iter().map(|row| read(row).map(|account| (account.id.clone(), account))).collect()
 }

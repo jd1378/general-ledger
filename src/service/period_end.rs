@@ -9,7 +9,7 @@ use serde_json::json;
 
 use super::accounting::Accounting;
 use super::accounts::find_account;
-use super::periods::{assert_storable_year, last_day};
+use super::periods::{assert_storable_year, checked_year_bounds, last_day};
 use crate::db::accounts::{self, Lock};
 use crate::db::{Conn, entries, ledgers, period_end, periods};
 use crate::domain::account::Account;
@@ -176,7 +176,7 @@ impl Accounting {
         // Share-locked like a posting's accounts: a rule changed meanwhile is waited for and seen here, or waits for this
         // close.
         let retained = find_account(conn, ledger, retained_earnings).await?;
-        let retained = accounts::find(conn, &retained.id, Lock::Shared).await?;
+        let retained = accounts::rules(conn, &retained.id, Lock::Shared).await?;
         let retained = retained.ok_or(Error::Database(sqlx::Error::RowNotFound))?;
         assert_takes_year_end(&retained)?;
         let source = Reference::new(FISCAL_YEAR_SOURCE, format!("{}:{fiscal_year}", ledger.id));
@@ -191,7 +191,7 @@ impl Accounting {
             ));
         }
 
-        let (start, end) = calendar.fiscal_year_bounds(fiscal_year)?;
+        let (start, end) = checked_year_bounds(calendar.as_ref(), fiscal_year)?;
         if !self.config().allow_early_close && self.today(ledger)? < end {
             return refuse(format!("Fiscal year {fiscal_year} has not ended yet."));
         }
@@ -200,7 +200,7 @@ impl Accounting {
         // with nothing to close, e.g. an idle one, needs no closing entry.)
         let mut earlier_years = BTreeMap::new();
         for year in periods::fiscal_years_before(conn, &ledger.id, start).await? {
-            earlier_years.insert(calendar.fiscal_year_bounds(&year)?.1.min(start), year);
+            earlier_years.insert(checked_year_bounds(calendar.as_ref(), &year)?.1.min(start), year);
         }
         let year_ends = earlier_years.keys().copied().collect();
         if let Some(unclosed) = self.first_unclosed_year_end(conn, ledger, year_ends).await?

@@ -63,7 +63,8 @@ impl Accounting {
     /// - A hold's entries are never reversed. Cancel with [`release`](Holds::release). A payout that failed after
     ///   [`settle`](Holds::settle) is an event of its own: post it as an ordinary entry (the units back into the paying
     ///   account and onto the user's balance), and place a new hold on a new document to try again.
-    /// - Every entry of a hold is dated today in the ledger's timezone.
+    /// - Every entry of a hold is dated today in the ledger's timezone. An outcome is dated on the day of the placement if
+    ///   that is later, as when the clock of this host is behind.
     pub fn holds<'a>(&'a self, ledger: &'a Ledger) -> Holds<'a> {
         Holds { accounting: self, ledger }
     }
@@ -237,7 +238,7 @@ async fn held(conn: &mut Conn<'_>, ledger: &Ledger, source: &Reference) -> Resul
 }
 
 async fn account(conn: &mut Conn<'_>, id: &str) -> Result<Account> {
-    accounts::find(conn, id, Lock::None).await?.ok_or(Error::Database(sqlx::Error::RowNotFound))
+    accounts::rules(conn, id, Lock::None).await?.ok_or(Error::Database(sqlx::Error::RowNotFound))
 }
 
 /// What the held units carry on the held account: the hold's whole balance there, over all dates.

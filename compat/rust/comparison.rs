@@ -305,6 +305,12 @@ impl Comparison {
         {
             return Some("a report on a ledger that is gone is refused");
         }
+        if op["op"] == "preview"
+            && actual["error"] == "LedgerNotFound"
+            && expected["message"].as_str().is_some_and(|message| message.starts_with("Unknown account "))
+        {
+            return Some("a preview in a ledger that is gone names the ledger");
+        }
         None
     }
 

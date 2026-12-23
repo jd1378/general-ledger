@@ -190,27 +190,37 @@ impl Conn<'_> {
         }
     }
 
+    /// Refuses to go on in a transaction of the caller that a failed statement has ended, or will undo: sqlx does not know.
+    pub(crate) async fn assert_transaction_alive(&mut self) -> Result<()> {
+        if !self.is_in_transaction() {
+            return Ok(());
+        }
+        match self {
+            // This read fails then, and so does everything after it. A savepoint would fail too, but sqlx 0.9.1 then rolls
+            // back twice: the caller's transaction ends without an error, and what follows is committed one by one.
+            #[cfg(feature = "postgres")]
+            Self::Postgres(_) => {
+                self.execute("select 1", &[]).await?;
+            }
+            // Inside a transaction SQLite refuses this. If it does not, a failed statement had ended the transaction
+            // (`insert or rollback`, a full disk): a savepoint would be a transaction of its own, and committed.
+            #[cfg(feature = "sqlite")]
+            Self::Sqlite(c) => {
+                if sqlx::raw_sql("begin").execute(&mut **c).await.is_ok() {
+                    sqlx::raw_sql("rollback").execute(&mut **c).await?;
+                    return Err(Error::Configuration(
+                        "SQLite has rolled your transaction back after an earlier error; start it again.".into(),
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// A transaction, or a savepoint inside the caller's. On SQLite the outermost one takes the write lock at once: one
     /// that starts by reading could not upgrade once another writer committed, and would fail instead of wait.
     pub(crate) async fn begin(&mut self) -> Result<Tx<'_>> {
-        if self.is_postgres() && self.is_in_transaction() {
-            // When a statement of the caller failed, and it went on, this read fails, and so does everything after it. The
-            // savepoint would fail too, but sqlx 0.9.1 then rolls back twice: the caller's transaction ends without an
-            // error, and what follows is committed one by one.
-            self.execute("select 1", &[]).await?;
-        }
-        #[cfg(feature = "sqlite")]
-        if let Self::Sqlite(c) = self
-            && c.is_in_transaction()
-            && sqlx::raw_sql("begin").execute(&mut **c).await.is_ok()
-        {
-            // Inside a transaction SQLite refuses this. It did not, so a failed statement of the caller had ended theirs
-            // (`insert or rollback`, a full disk): the savepoint would be a transaction of its own, and committed.
-            sqlx::raw_sql("rollback").execute(&mut **c).await?;
-            return Err(Error::Configuration(
-                "SQLite has rolled your transaction back after an earlier error; start it again.".into(),
-            ));
-        }
+        self.assert_transaction_alive().await?;
         Ok(match self {
             #[cfg(feature = "postgres")]
             Self::Postgres(c) => Tx::Postgres(c.begin().await?),

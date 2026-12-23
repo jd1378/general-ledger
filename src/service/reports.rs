@@ -338,7 +338,7 @@ async fn assert_defined(conn: &mut Conn<'_>, code: &str) -> Result<()> {
 
 /// The account as stored: the value passed in may be older than a change of its sign, or of another database.
 async fn stored(conn: &mut Conn<'_>, account: &Account) -> Result<Account> {
-    accounts::find(conn, &account.id, Lock::None).await?.ok_or_else(|| {
+    accounts::rules(conn, &account.id, Lock::None).await?.ok_or_else(|| {
         Error::LedgerNotFound(format!(
             "Account {} of ledger {} is not in this database; the ledger may have been purged.",
             account.code, account.ledger_id

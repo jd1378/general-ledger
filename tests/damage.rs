@@ -116,6 +116,17 @@ db_tests! {
         }
     }
 
+    async fn a_damaged_timezone_does_not_hide_a_changed_period(mut ctx: Ctx) {
+        ctx.post(&sale("S1", 100, "2026-01-10")).await.unwrap();
+        ctx.hard_close("2026-01").await.unwrap();
+        damage(&mut ctx, "update accounting_transfers set amount = 90, base_amount = 90").await;
+        damage(&mut ctx, "update accounting_ledgers set timezone = 'Nowhere/None'").await;
+        let found = findings(&mut ctx).await;
+        let changed = "integrity closed_periods_unchanged: closed period 2026-01 changed since its close";
+        assert!(found.iter().any(|breach| breach.starts_with(changed)), "{found:#?}");
+        assert!(found.iter().any(|breach| breach.starts_with("unchecked never_negative_balances:")), "{found:#?}");
+    }
+
     /// PostgreSQL's guards take this raw close. It ends all posting in the ledger.
     async fn a_period_closed_before_its_end_is_found(mut ctx: Ctx) {
         ctx.post(&sale("S1", 100, "2026-01-10")).await.unwrap();

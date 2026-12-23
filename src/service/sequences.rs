@@ -43,6 +43,7 @@ impl Accounting {
                 "Allocate a sequence number inside the transaction that uses it, or gaps appear.".into(),
             ));
         }
+        conn.assert_transaction_alive().await?;
         // Before the counter, in the lock order; a purge is waited for, then named.
         ledgers::lock_shared(&mut conn, &ledger.id).await?;
         sequences::take(&mut conn, &ledger.id, series, scope).await

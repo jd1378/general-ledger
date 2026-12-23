@@ -9,12 +9,23 @@ use jiff::civil::Date;
 /// Turns the right bounds of a period into wrong ones.
 type Mistake = fn(Date, Date) -> (Date, Date);
 
-/// A calendar whose `bounds` are wrong in one of the ways one gets them wrong.
+/// A calendar whose bounds, of periods or of fiscal years, are wrong in one of the ways one gets them wrong.
 #[derive(Debug)]
 struct Wrong {
     months: MonthlyCalendar,
     bounds: Mistake,
+    years: Mistake,
 }
+
+const RIGHT: Mistake = |start, end| (start, end);
+
+const MISTAKES: [(&str, Mistake); 5] = [
+    ("the last day as the end", |start, end| (start, end.yesterday().unwrap())),
+    ("a day too many", |start, end| (start, end.tomorrow().unwrap())),
+    ("a day too early", |start, end| (start.yesterday().unwrap(), end)),
+    ("a day too late", |start, end| (start.tomorrow().unwrap(), end)),
+    ("the wrong way round", |start, end| (end, start)),
+];
 
 impl PeriodCalendar for Wrong {
     fn key(&self, date: Date) -> Result<String> {
@@ -27,7 +38,7 @@ impl PeriodCalendar for Wrong {
         self.months.fiscal_year(key)
     }
     fn fiscal_year_bounds(&self, year: &str) -> Result<(Date, Date)> {
-        self.months.fiscal_year_bounds(year)
+        self.months.fiscal_year_bounds(year).map(|(start, end)| (self.years)(start, end))
     }
 }
 
@@ -37,18 +48,11 @@ fn users(code: &str) -> ChartAccount {
 
 db_tests! {
     async fn a_calendar_with_wrong_bounds_is_refused_by_name(mut ctx: Ctx) {
-        let mistakes: [(&str, Mistake); 5] = [
-            ("the last day as the end", |start, end| (start, end.yesterday().unwrap())),
-            ("a day too many", |start, end| (start, end.tomorrow().unwrap())),
-            ("a day too early", |start, end| (start.yesterday().unwrap(), end)),
-            ("a day too late", |start, end| (start.tomorrow().unwrap(), end)),
-            ("the wrong way round", |start, end| (end, start)),
-        ];
-        for (mistake, bounds) in mistakes {
+        for (mistake, bounds) in MISTAKES {
             let accounting = ctx
                 .accounting
                 .clone()
-                .with_calendar(mistake, move |month| Ok(Wrong { months: MonthlyCalendar::new(month)?, bounds }));
+                .with_calendar(mistake, move |month| Ok(Wrong { months: MonthlyCalendar::new(month)?, bounds, years: RIGHT }));
             let new = NewLedger::new(mistake, "USD", day("2026-01-01"), "UTC").calendar(mistake);
             let ledger = accounting.create_ledger(&mut ctx.db, &new).await.unwrap();
             accounting.seed_chart(&mut ctx.db, &ledger, &common::chart()).await.unwrap();
@@ -65,6 +69,52 @@ db_tests! {
             }
             assert_eq!([""; 0], accounting.periods(&mut *db, &ledger).await.unwrap().iter().map(|p| &p.key).collect::<Vec<_>>()[..]);
         }
+    }
+
+    // With the last day as the end, the close would leave out what was posted on it, for good.
+    async fn a_calendar_with_wrong_years_is_refused_by_name(mut ctx: Ctx) {
+        ctx.freeze_at("2027-01-05 10:00:00");
+        for (mistake, years) in MISTAKES {
+            // The periods are there already, from before the mistake was made.
+            let with = |years: Mistake| {
+                ctx.accounting.clone().with_calendar(mistake, move |month| {
+                    Ok(Wrong { months: MonthlyCalendar::new(month)?, bounds: RIGHT, years })
+                })
+            };
+            let (right, wrong) = (with(RIGHT), with(years));
+            let new = NewLedger::new(mistake, "USD", day("2026-12-01"), "UTC").calendar(mistake);
+            let ledger = right.create_ledger(&mut ctx.db, &new).await.unwrap();
+            right.seed_chart(&mut ctx.db, &ledger, &common::chart()).await.unwrap();
+            for (id, date) in [("1", "2026-12-10"), ("2", "2026-12-31")] {
+                right.post(&mut ctx.db, &ledger, &sale(id, 100, date)).await.unwrap();
+            }
+
+            let db = &mut ctx.db;
+            for (call, error) in [
+                ("post", wrong.post(&mut *db, &ledger, &sale("3", 100, "2027-01-01")).await.err()),
+                ("year-end close", wrong.post_year_end_close(&mut *db, &ledger, "2026", "3900", None).await.err()),
+                ("hard close", wrong.hard_close_period(&mut *db, &ledger, "2026-12", None).await.err()),
+            ] {
+                assert!(matches!(error, Some(Error::Configuration(_))), "{mistake}, {call}: {error:?}");
+            }
+            let closed = right.post_year_end_close(&mut *db, &ledger, "2026", "3900", None).await.unwrap().unwrap();
+            assert_eq!(day("2026-12-31"), closed.entry_date);
+            right.hard_close_period(&mut *db, &ledger, "2026-12", None).await.unwrap();
+        }
+    }
+
+    async fn a_preview_shows_what_posting_would_store(mut ctx: Ctx) {
+        let old = ctx.ledger.clone();
+        ctx.change_ledger(LedgerChange::new().base_currency("EUR")).await.unwrap();
+        let Ctx { db, accounting, ledger, .. } = &mut ctx;
+        let sale = sale("1", 100, "2026-03-10");
+        let preview = accounting.preview(&mut *db, &old, &sale).await.unwrap();
+        let entry = accounting.post(&mut *db, &old, &sale).await.unwrap();
+        let stored = accounting.transfers(&mut *db, &entry).await.unwrap();
+        assert_eq!(("EUR", "EUR"), (preview.transfers[0].currency.as_str(), stored[0].currency.as_str()));
+        accounting.purge_ledger(&mut *db, ledger).await.unwrap();
+        let gone = accounting.preview(&mut *db, &old, &sale).await;
+        assert!(matches!(gone, Err(Error::LedgerNotFound(_))), "{gone:?}");
     }
 
     async fn reports_refuse_a_ledger_that_is_not_in_this_database(mut ctx: Ctx) {
@@ -245,6 +295,27 @@ sqlite_tests! {
         // The connection is as good as new.
         ctx.post(&sale("S1", 100, "2026-01-10")).await.unwrap();
         assert_eq!(1, ctx.entry_count().await);
+    }
+
+    // Without a word from these two, the caller would learn it at the commit, or not at all.
+    async fn a_transaction_that_sqlite_rolled_back_is_named(mut ctx: Ctx) {
+        ctx.db.exec("create table docs (id integer primary key)").await;
+        ctx.db.exec("insert into docs values (1)").await;
+        for call in ["next_number", "verify", "install"] {
+            let mut tx = ctx.db.begin().await;
+            assert!(tx.try_exec("insert or rollback into docs values (1)").await.is_err());
+            let error = match call {
+                "next_number" => ctx.accounting.next_number(&mut tx, &ctx.ledger, "INV", "2026").await.err(),
+                "verify" => ctx.accounting.verify(&mut tx, None).await.err(),
+                _ => install(&mut tx).await.err(),
+            };
+            assert!(matches!(error, Some(Error::Configuration(_))), "{call}: {error:?}");
+            assert!(tx.commit().await.is_err(), "{call}");
+        }
+        let mut tx = ctx.db.begin().await;
+        assert_eq!(1, ctx.accounting.next_number(&mut tx, &ctx.ledger, "INV", "2026").await.unwrap());
+        assert_eq!(0, ctx.accounting.verify(&mut tx, None).await.unwrap().exit_code());
+        tx.commit().await.unwrap();
     }
 
     async fn a_used_currency_is_not_deleted_without_foreign_keys(mut ctx: Ctx) {

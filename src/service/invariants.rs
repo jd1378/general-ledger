@@ -148,6 +148,7 @@ impl Accounting {
     /// disagree. Inside a transaction of yours, its isolation applies. On SQLite each check reads a snapshot of its own.
     pub async fn verify(&self, conn: impl Into<Conn<'_>>, ledger_ids: Option<&[&str]>) -> Result<InvariantReport> {
         let mut conn = conn.into();
+        conn.assert_transaction_alive().await?;
         let mut breaches = Vec::new();
         let mut checked = 0_usize;
         match ledger_ids {
@@ -339,17 +340,15 @@ impl Accounting {
         ledger: &Ledger,
         found: &mut Findings<'_>,
     ) -> Result<()> {
-        let today = self.today(ledger)?;
+        // Without a date (a damaged timezone, which the check of `never_negative` balances reports) the rest still counts.
+        let today = self.today(ledger).ok();
         for period in checks::periods_with_a_close(conn, &ledger.id).await? {
             let key = &period.key;
-            let early = !self.config().allow_early_close && period.ends_before.is_some_and(|end| end > today);
+            let early = !self.config().allow_early_close && today.is_some() && period.ends_before > today;
             if early && period.status == PeriodStatus::Closed.as_str() {
-                found.list(Severity::Attention, &[key], "periods closed early", |key| {
-                    let message = format!(
-                        "period {key} is closed for good but has not ended; nothing can be posted up to its end"
-                    );
-                    (message, json!({ "period": key }))
-                });
+                let message =
+                    format!("period {key} is closed for good but has not ended; nothing can be posted up to its end");
+                found.add(Severity::Attention, message, json!({ "period": key }));
             }
             if period.status != PeriodStatus::Closed.as_str() {
                 let status = &period.status;

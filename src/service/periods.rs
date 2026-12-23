@@ -34,6 +34,7 @@ pub(crate) fn assert_storable_year(calendar: &dyn PeriodCalendar, fiscal_year: &
     if start.year() < 1 {
         return Err(Error::InvalidArgument(format!("Fiscal year {fiscal_year} is not within the years 0001 to 9999.")));
     }
+    checked_year_bounds(calendar, fiscal_year)?;
     Ok(())
 }
 
@@ -45,16 +46,30 @@ pub(super) fn last_day(end: Date) -> Result<Date> {
 /// The bounds of a period, checked against its key. A calendar of the application that gives the last day as the end, say,
 /// would count that day's entries twice, and a walk from period to period would never end.
 fn checked_bounds(calendar: &dyn PeriodCalendar, key: &str) -> Result<(Date, Date)> {
-    let (start, end) = calendar.bounds(key)?;
-    let holds = |day: Date| calendar.key(day).is_ok_and(|other| other == key);
+    checked("period", key, calendar.bounds(key)?, |day| calendar.key(day))
+}
+
+/// The same for a fiscal year: its close would leave out what was posted on a last day given as the end.
+pub(super) fn checked_year_bounds(calendar: &dyn PeriodCalendar, fiscal_year: &str) -> Result<(Date, Date)> {
+    let year_of = |day| calendar.fiscal_year(&calendar.key(day)?);
+    checked("fiscal year", fiscal_year, calendar.fiscal_year_bounds(fiscal_year)?, year_of)
+}
+
+fn checked(
+    what: &str,
+    name: &str,
+    (start, end): (Date, Date),
+    name_of: impl Fn(Date) -> Result<String>,
+) -> Result<(Date, Date)> {
+    let holds = |day: Date| name_of(day).is_ok_and(|other| other == name);
     let first = holds(start) && !start.yesterday().is_ok_and(holds);
     let last = end.yesterday().is_ok_and(holds) && !holds(end);
     if start < end && first && last {
         return Ok((start, end));
     }
     Err(Error::Configuration(format!(
-        "The calendar gives {start} to {end} as the bounds of period {key}. They must be its first day and the day after its \
-         last one, and its key() must give {key} for exactly the days between."
+        "The calendar gives {start} to {end} as the bounds of {what} {name}. They must be its first day and the day after its \
+         last one, and exactly the days between must belong to it."
     )))
 }
 
@@ -360,7 +375,7 @@ impl Accounting {
     async fn assert_year_closed(&self, conn: &mut Conn<'_>, ledger: &Ledger, period: &Period) -> Result<()> {
         let calendar = self.calendar(ledger)?;
         // The latest year end on or before the period's end: its own year's, or else the end of the year before it.
-        let (year_start, year_end) = calendar.fiscal_year_bounds(&calendar.fiscal_year(&period.key)?)?;
+        let (year_start, year_end) = checked_year_bounds(calendar.as_ref(), &calendar.fiscal_year(&period.key)?)?;
         let latest = if period.ends_before == year_end { year_end } else { year_start };
         // Every year end this close would newly cover is checked, not only the latest: a running total that is zero at one
         // year end (a reversal in the next year) says nothing about the year end before it. Year ends already behind a hard
@@ -369,7 +384,7 @@ impl Accounting {
         let closed_through = self.closed_through(conn, ledger).await?;
         let mut year_ends = vec![latest];
         for year in periods::fiscal_years_before(conn, &ledger.id, latest).await? {
-            year_ends.push(calendar.fiscal_year_bounds(&year)?.1);
+            year_ends.push(checked_year_bounds(calendar.as_ref(), &year)?.1);
         }
         year_ends.retain(|end| closed_through.is_none_or(|closed| *end > closed) && *end <= latest);
         year_ends.sort_unstable();
@@ -408,7 +423,7 @@ impl Accounting {
         };
         let calendar = self.calendar(ledger)?;
         let year = calendar.fiscal_year(&calendar.key(last_day(closed_through)?)?)?;
-        let (start, end) = calendar.fiscal_year_bounds(&year)?;
+        let (start, end) = checked_year_bounds(calendar.as_ref(), &year)?;
         Ok(Some(if end == closed_through { end } else { start }))
     }
 

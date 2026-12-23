@@ -103,7 +103,10 @@ impl Accounting {
         draft: &EntryDraft,
     ) -> Result<EntryPreview> {
         self.validate(ledger, draft)?;
-        let lines = self.resolve(&mut conn.into(), ledger, draft).await?;
+        let mut conn = conn.into();
+        // As stored, like `post`: the one passed in may be older than a change of its currency or exchange account.
+        let ledger = &ledgers::must_exist(&mut conn, &ledger.id).await?;
+        let lines = self.resolve(&mut conn, ledger, draft).await?;
         let transfers = resolve::pair(&lines)?;
         Ok(EntryPreview { lines, transfers })
     }
@@ -550,7 +553,7 @@ impl Accounting {
             return Err(Error::InvalidEntry(resolve::NO_EXCHANGE_ACCOUNT.into()));
         };
         // Revenue or expense: its base balance is the exchange result, which the year-end close sweeps into retained earnings.
-        accounts::find_by_code(conn, &ledger.id, code, Lock::Shared)
+        accounts::rules_by_code(conn, &ledger.id, code, Lock::Shared)
             .await?
             .filter(|a| {
                 !a.account_type.is_permanent()

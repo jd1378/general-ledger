@@ -377,7 +377,7 @@ async fn assert_settings_changeable(conn: &mut Conn<'_>, stored: &Ledger, wanted
 }
 
 async fn is_used(conn: &mut Conn<'_>, ledger_id: &str, code: &str) -> Result<bool> {
-    match accounts::find_by_code(conn, ledger_id, code, Lock::None).await? {
+    match accounts::rules_by_code(conn, ledger_id, code, Lock::None).await? {
         Some(account) => accounts::is_used(conn, &account.id).await,
         None => Ok(false),
     }
