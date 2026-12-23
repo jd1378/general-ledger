@@ -68,6 +68,11 @@ impl Line {
 
     /// What the amount is worth in the base currency: needed for a line in another currency. Not negative, in minor units.
     /// You convert; the ledger does no decimal math.
+    ///
+    /// A line that takes a holding out (a sale, a payment, a settled receivable) carries the value it has in the books, not
+    /// today's: the `base_amount` of [`Accounting::balance`](crate::Accounting::balance) for all of it, or its share. Today's
+    /// value goes on the other side, and the difference is an exchange gain or loss. Otherwise the gain never reaches the
+    /// result.
     pub fn base_amount(mut self, base_amount: i64) -> Self {
         self.base_amount = Some(base_amount);
         self

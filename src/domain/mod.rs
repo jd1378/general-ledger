@@ -19,4 +19,3 @@ pub(crate) mod report;
 pub(crate) mod resolve;
 pub(crate) mod system_entry;
 pub(crate) mod text;
-pub(crate) mod ulid;

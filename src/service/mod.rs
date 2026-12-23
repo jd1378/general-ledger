@@ -4,6 +4,7 @@ pub(crate) mod accounting;
 mod accounts;
 mod currencies;
 mod holds;
+mod ids;
 pub(crate) mod invariants;
 mod ledgers;
 mod period_end;

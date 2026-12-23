@@ -7,11 +7,11 @@ use std::sync::Arc;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 
+use super::ids::UlidGenerator;
 use crate::clock::{Clock, SystemClock};
 use crate::config::Config;
 use crate::domain::calendar::{JalaliMonthlyCalendar, MonthlyCalendar, PeriodCalendar};
 use crate::domain::ledger::Ledger;
-use crate::domain::ulid::UlidGenerator;
 use crate::error::{Error, Result};
 use crate::service::invariants::Invariant;
 
