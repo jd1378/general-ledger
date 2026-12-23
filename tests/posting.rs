@@ -6,8 +6,8 @@ use std::collections::HashMap;
 
 use common::{Ctx, assert_refused, day, db_tests, draft, expense, sale, sqlite_tests};
 use general_ledger::{
-    AccountChange, AccountType, ChartAccount, Entry, EntryDraft, JalaliMonthlyCalendar, LedgerChange, Line, NewHold,
-    NewLedger, PartyRule, Reference, Result,
+    AccountChange, AccountType, ChartAccount, Entry, EntryDraft, JalaliMonthlyCalendar, LedgerChange, Line,
+    MonthlyCalendar, NewHold, NewLedger, PartyRule, Reference, Result,
 };
 
 /// Debit account, credit account and amount of each transfer, sorted.
@@ -403,6 +403,30 @@ db_tests! {
 
         let nowhere = NewLedger::new("Bad", "USD", day("2026-01-01"), "Mars/Base");
         assert_refused!(ctx.accounting.create_ledger(&mut ctx.db, &nowhere).await, InvalidArgument);
+    }
+
+    /// Not in the PHP tests: Eloquent sends no update for a model without a changed column.
+    async fn a_change_to_what_is_stored_already_writes_nothing(mut ctx: Ctx) {
+        let meta = |note: serde_json::Value| AccountChange::new().meta(Some(serde_json::json!({"rate": note})));
+        ctx.change_account("1100", AccountChange::new().archived(true)).await.unwrap();
+        let account = ctx.change_account("1100", meta(1.into())).await.unwrap();
+        let ledger = ctx.ledger.clone();
+        ctx.freeze_at("2026-03-16 10:00:00");
+
+        let same = AccountChange::new().name("Cash").parties(PartyRule::None).never_negative(false).archived(true);
+        for change in [AccountChange::new(), same, meta(1.into()), meta(1.0.into())] {
+            assert_eq!(account, ctx.change_account("1100", change).await.unwrap());
+        }
+        let same = LedgerChange::new().name("Test books").calendar(MonthlyCalendar::NAME).timezone("UTC");
+        for change in [LedgerChange::new(), same] {
+            ctx.change_ledger(change).await.unwrap();
+            assert_eq!(ledger, ctx.ledger);
+        }
+
+        let now = Some(common::utc("2026-03-16 10:00:00"));
+        assert_eq!(now, ctx.change_account("1100", AccountChange::new().name("Till")).await.unwrap().updated_at);
+        ctx.change_ledger(LedgerChange::new().name("Books")).await.unwrap();
+        assert_eq!(now, ctx.ledger.updated_at);
     }
 
     async fn the_exchange_account_cannot_be_frozen_one_way(mut ctx: Ctx) {

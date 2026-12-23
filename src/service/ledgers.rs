@@ -255,6 +255,9 @@ impl Accounting {
         let stored = ledgers::find(conn, id).await?.ok_or_else(|| gone(id))?;
         let wanted = change.apply(&stored);
         self.assert_storable_change(&stored, &wanted)?;
+        if wanted == stored {
+            return Ok(stored); // no lock, and `updated_at` stays
+        }
         if settings(&wanted) == settings(&stored) {
             ledgers::update_labels(conn, &wanted, self.now()).await?;
         } else {

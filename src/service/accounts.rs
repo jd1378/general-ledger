@@ -8,6 +8,7 @@ use super::accounting::Accounting;
 use crate::db::accounts::{self, Lock};
 use crate::db::{Conn, currencies, entries, ledgers};
 use crate::domain::account::{Account, AccountRules, AccountType, PartyRule};
+use crate::domain::json;
 use crate::domain::ledger::Ledger;
 use crate::domain::text;
 use crate::error::{Error, Result};
@@ -191,6 +192,12 @@ impl AccountChange {
         }
         account
     }
+}
+
+fn is_same(stored: &Account, wanted: &Account) -> bool {
+    // As stored: 1.0 in `meta` is written as 1.
+    let meta = |account: &Account| account.meta.as_ref().map(json::encode_meta);
+    meta(stored) == meta(wanted) && *stored == Account { meta: stored.meta.clone(), ..wanted.clone() }
 }
 
 fn invalid<T>(message: String) -> Result<T> {
@@ -413,6 +420,9 @@ impl Accounting {
             assert_valid_parent(conn, &wanted, true).await?;
         }
         assert_revaluable(&wanted)?;
+        if is_same(&stored, &wanted) {
+            return Ok(stored); // no lock, and `updated_at` stays
+        }
         if wanted.rules != stored.rules {
             // What follows must see a first posting or child committed meanwhile.
             conn.assert_read_committed(&format!("Changing account {}'s posting rules", stored.code)).await?;
