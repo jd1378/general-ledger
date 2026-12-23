@@ -440,7 +440,7 @@ postgres_tests! {
         let january = ctx.hard_close("2026-01").await.unwrap().id;
 
         // An extra certificate row would roll forward into every balance.
-        let forged = certificate_row(&ctx.ledger, &january, "1100", "x:1", 1_000_000);
+        let forged = certificate_row(&ctx.ledger, &january, "1100", "x:1", 1_000_000, &[]);
         assert_db_refuses(
             ctx.db.try_exec(forged).await,
             "certificate row added to a closed period",
@@ -934,14 +934,15 @@ postgres_tests! {
         ctx.post(&sale("S1", 100, "2026-01-10")).await.unwrap();
         ctx.hard_close("2026-01").await.unwrap();
 
-        for table in [
-            "accounting_transfers",
-            "accounting_period_balances",
-            "accounting_entries cascade",
-            "accounting_periods cascade",
-            "accounting_ledgers cascade",
+        // Named: with CASCADE, the trigger of another table would refuse too.
+        for (table, reason) in [
+            ("accounting_transfers", "accounting_transfers cannot be truncated"),
+            ("accounting_period_balances", "accounting_period_balances cannot be truncated"),
+            ("accounting_entries cascade", "accounting_entries cannot be truncated"),
+            ("accounting_periods cascade", "accounting_periods cannot be truncated"),
+            ("accounting_ledgers cascade", "cannot be truncated"),
         ] {
-            assert_db_refuses(ctx.db.try_exec(format!("truncate {table}")).await, table, "cannot be truncated");
+            assert_db_refuses(ctx.db.try_exec(format!("truncate {table}")).await, table, reason);
         }
         assert_eq!(100, ctx.bal("1100").await);
     }
@@ -950,7 +951,7 @@ postgres_tests! {
         ctx.post(&sale("S1", 300, "2026-02-10")).await.unwrap();
         let february = period(&mut ctx, "2026-02").await.id;
         let certify = |ctx: &Ctx, rows: &[(&str, i64)]| -> Vec<String> {
-            rows.iter().map(|(code, net)| certificate_row(&ctx.ledger, &february, code, "", *net)).collect()
+            rows.iter().map(|(code, net)| certificate_row(&ctx.ledger, &february, code, "", *net, &[])).collect()
         };
 
         for (what, rows) in [
@@ -975,7 +976,7 @@ db_tests! {
         ctx.start_books_on("2026-02-01").await;
         ctx.post(&sale("S1", 300, "2026-02-10")).await.unwrap();
         let february = period(&mut ctx, "2026-02").await.id;
-        ctx.db.exec(certificate_row(&ctx.ledger, &february, "1100", "x:1", 1)).await;
+        ctx.db.exec(certificate_row(&ctx.ledger, &february, "1100", "x:1", 1, &[])).await;
 
         ctx.hard_close("2026-02").await.unwrap();
 
@@ -1023,8 +1024,8 @@ db_tests! {
     async fn counters_currencies_and_certificates_stay_sane(mut ctx: Ctx) {
         assert_eq!(1, next_invoice(&mut ctx).await);
 
-        // An unused currency can be deleted (a typo); a used one cannot. The key's name: since PostgreSQL 18 the message says
-        // that the key's RESTRICT setting is violated, not the key.
+        // An unused currency can be deleted (a typo); a used one cannot. The key's name: since PostgreSQL 18 the
+        // message says that the key's RESTRICT setting is violated, not the key.
         let used = ["delete from accounting_currencies where code = 'USD'".into()];
         assert_fk_refuses(&mut ctx, &used, "delete a used currency", "accounting_ledgers_base_currency_foreign").await;
         assert_eq!(1, ctx.db.exec("delete from accounting_currencies where code = 'EUR'").await);
@@ -1492,7 +1493,7 @@ postgres_tests! {
     async fn certificate_writes_wait_for_a_close_in_flight(mut ctx: Ctx) {
         ctx.post(&sale("S1", 300, "2026-02-10")).await.unwrap();
         let february = period(&mut ctx, "2026-02").await.id;
-        let row = certificate_row(&ctx.ledger, &february, "1100", "x:1", 1);
+        let row = certificate_row(&ctx.ledger, &february, "1100", "x:1", 1, &[]);
         ctx.db.exec(row.clone()).await; // a stray row, as a raw writer could leave
         let mut other = impatient(&ctx.db).await;
 
@@ -1792,6 +1793,238 @@ postgres_tests! {
     }
 }
 
+// ---- Guards that the PHP tests do not reach alone -------------------------------------------------------------------
+
+postgres_tests! {
+    async fn a_raw_entry_waits_for_a_close_that_locked_only_its_period(mut ctx: Ctx) {
+        let march = period(&mut ctx, "2026-03").await.id;
+        let entry = raw_entry(&ctx.ledger, &ulid(), "2026-03-10", 1, &[]);
+        let mut other = impatient(&ctx.db).await;
+        assert!(!has_to_wait(&mut other, &entry).await);
+
+        let mut tx = ctx.db.begin().await;
+        // As the update of a close locks it. The insert's foreign key passes this lock, so only the trigger can wait.
+        tx.exec(format!("select 1 from accounting_periods where id = '{march}' for no key update")).await;
+        assert!(has_to_wait(&mut other, &entry).await);
+    }
+
+    async fn a_raw_transfer_waits_for_a_change_of_either_account(mut ctx: Ctx) {
+        period(&mut ctx, "2026-03").await;
+        let pair = raw_pair(&ctx.ledger, "1100", "4000", &[], &[]).join("; ");
+        let mut other = impatient(&ctx.db).await;
+        assert!(!has_to_wait(&mut other, &pair).await);
+
+        for code in ["1100", "4000"] {
+            let mut tx = ctx.db.begin().await;
+            // As the update of its rules locks it. The insert's foreign key passes this lock.
+            let account = account_id(&ctx.ledger, code);
+            tx.exec(format!("select 1 from accounting_accounts where id = {account} for no key update")).await;
+            assert!(has_to_wait(&mut other, &pair).await, "{code}");
+            tx.rollback().await;
+        }
+    }
+
+    async fn a_transfer_is_refused_once_the_period_of_its_entry_closed(mut ctx: Ctx) {
+        let march = period(&mut ctx, "2026-03").await.id;
+        let pair = raw_pair(&ctx.ledger, "1100", "4000", &[], &[]);
+
+        let mut tx = ctx.db.begin().await;
+        tx.exec(&pair[0]).await;
+        // The entry has no transfer yet, so a certificate without rows matches.
+        tx.exec(raw_close(&march, 1)).await;
+        assert_db_refuses(tx.try_exec(&pair[1]).await, "behind the close", "is inside a closed period");
+    }
+
+    async fn account_rules_are_enforced_on_the_credit_side_too(mut ctx: Ctx) {
+        ctx.seed(&[usdt_wallet()]).await;
+        period(&mut ctx, "2026-03").await;
+        let party: Columns<'_> = &[("credit_party_type", "'x'"), ("credit_party_id", "'1'")];
+        for (credit, other, reason) in [
+            ("1100", party, "takes no party"),
+            ("1200", &[], "needs a party"),
+            ("1000", &[], "is a group account"),
+            ("1150", &[], "only takes USDT"),
+        ] {
+            let rows = raw_pair(&ctx.ledger, "5000", credit, &[], other);
+            assert_db_refuses(attack(&mut ctx.db, &rows).await, credit, reason);
+        }
+    }
+
+    async fn an_account_used_on_one_side_only_is_in_use(mut ctx: Ctx) {
+        period(&mut ctx, "2026-03").await;
+        attack(&mut ctx.db, &raw_pair(&ctx.ledger, "1100", "4000", &[], &[])).await.unwrap();
+        let exchange_through = |ledger: &Ledger, code: &str| {
+            format!("update accounting_ledgers set exchange_account = {code} where id = '{}'", ledger.id)
+        };
+
+        for code in ["1100", "4000"] {
+            let account = account_id(&ctx.ledger, code);
+            let rules = format!("update accounting_accounts set contra = true where id = {account}");
+            assert_db_refuses(ctx.db.try_exec(rules).await, code, "posting rules are fixed");
+            let chosen = exchange_through(&ctx.ledger, &quoted(code));
+            assert_db_refuses(ctx.db.try_exec(chosen).await, code, "only an unused account");
+
+            // Books whose exchange account it is.
+            let other = ctx.other_ledger(code, "UTC").await;
+            let march = day("2026-03-01");
+            ctx.accounting.prepare_periods(&mut ctx.db, &other, march, march).await.unwrap();
+            ctx.db.exec(exchange_through(&other, &quoted(code))).await;
+            attack(&mut ctx.db, &raw_pair(&other, "1100", "4000", &[], &[])).await.unwrap();
+            let left = ctx.db.try_exec(exchange_through(&other, "null")).await;
+            assert_db_refuses(left, code, "stays the exchange account");
+        }
+    }
+
+    async fn a_new_account_has_at_most_64_ancestors(mut ctx: Ctx) {
+        ctx.db.exec(raw_account(&ctx.ledger, "D0", &[("is_postable", "false")])).await;
+        let below = |parent: u32| {
+            let parent_id = account_id(&ctx.ledger, &format!("D{parent}"));
+            raw_account(&ctx.ledger, &format!("D{}", parent + 1), &[
+                ("is_postable", "false"),
+                ("parent_id", &parent_id),
+            ])
+        };
+        for parent in 0..64 {
+            ctx.db.exec(below(parent)).await;
+        }
+        assert_db_refuses(ctx.db.try_exec(below(64)).await, "65 ancestors", "at most 64 levels deep");
+    }
+
+    async fn a_child_sees_that_its_parent_became_postable_while_it_waited(mut ctx: Ctx) {
+        ctx.db.exec(raw_account(&ctx.ledger, "8000", &[("is_postable", "false")])).await;
+        let parent = account_id(&ctx.ledger, "8000");
+        let postable = format!("update accounting_accounts set is_postable = true where id = {parent}");
+        let worker = hold_in_another_process(&ctx.db, vec![postable]).await;
+
+        let child = ctx.db.try_exec(raw_account(&ctx.ledger, "8100", &[("parent_id", &parent)])).await;
+        worker.await.unwrap();
+        assert_db_refuses(child, "a child of a postable account", "a parent must be a group account");
+    }
+
+    async fn an_entry_in_the_period_of_another_ledger_is_refused(mut ctx: Ctx) {
+        let other = ctx.other_ledger("Other", "UTC").await;
+        let march = day("2026-03-01");
+        ctx.accounting.prepare_periods(&mut ctx.db, &other, march, march).await.unwrap();
+        let theirs = ctx.accounting.period(&mut ctx.db, &other, "2026-03").await.unwrap().unwrap().id;
+
+        let entry = raw_entry(&ctx.ledger, &ulid(), "2026-03-10", 1, &[("period_id", &quoted(&theirs))]);
+        assert_db_refuses(ctx.db.try_exec(entry).await, "their period", "does not belong to ledger");
+    }
+
+    async fn the_purge_flag_frees_no_kind_of_row_on_its_own(mut ctx: Ctx) {
+        let entry = ctx.post(&sale("S1", 100, "2026-03-10")).await.unwrap().id;
+        next_invoice(&mut ctx).await;
+        // One was never soft-closed, the other is not closed for good.
+        let january = ctx.hard_close("2026-01").await.unwrap().id;
+        let february = ctx.soft_close("2026-02").await.unwrap().id;
+        // An entry goes without its transfers only where they are gone already: damage, planted with the triggers off.
+        let damaged = ctx.post(&sale("S2", 100, "2026-03-10")).await.unwrap().id;
+        attack(&mut ctx.db, &[
+            "set local session_replication_role = replica".into(),
+            format!("delete from accounting_transfers where entry_id = '{damaged}'"),
+        ]).await.unwrap();
+
+        for (table, rows) in [
+            ("accounting_transfers", format!("entry_id = '{entry}'")),
+            ("accounting_entries", format!("id = '{damaged}'")),
+            ("accounting_sequences", "series = 'INV'".into()),
+            ("accounting_periods", format!("id = '{january}'")),
+            ("accounting_periods", format!("id = '{february}'")),
+        ] {
+            let statements = [set_purge_flag(&ctx.ledger.id), format!("delete from {table} where {rows}")];
+            let result = attack(&mut ctx.db, &statements).await;
+            assert_db_refuses(result, table, &format!("rows of {table} were deleted while ledger"));
+        }
+        ctx.reopen("2026-02").await.unwrap();
+        let reopened = format!("delete from accounting_periods where id = '{february}'");
+        let result = attack(&mut ctx.db, &[set_purge_flag(&ctx.ledger.id), reopened]).await;
+        assert_db_refuses(result, "a reopened period", "rows of accounting_periods were deleted while ledger");
+    }
+
+    async fn a_purge_refuses_new_entries_transfers_and_certificate_rows(mut ctx: Ctx) {
+        let march = period(&mut ctx, "2026-03").await.id;
+        let (pair, flag) = (raw_pair(&ctx.ledger, "1100", "4000", &[], &[]), set_purge_flag(&ctx.ledger.id));
+        let certificate = certificate_row(&ctx.ledger, &march, "1100", "", 1, &[]);
+        for (what, statements) in [
+            ("entry", vec![&flag, &pair[0]]),
+            ("transfer", vec![&pair[0], &flag, &pair[1]]),
+            ("certificate row", vec![&flag, &certificate]),
+        ] {
+            assert_db_refuses(attack(&mut ctx.db, &statements).await, what, "being purged");
+        }
+    }
+
+    async fn raw_values_out_of_range_are_refused(mut ctx: Ctx) {
+        let march = period(&mut ctx, "2026-03").await.id;
+        let currency = |other| insert("accounting_currencies", &[("code", "'GBP'"), ("decimals", "2")], other);
+        let in_march = |set: &str| format!("update accounting_periods set {set} where id = '{march}'");
+        let certificate = |other| certificate_row(&ctx.ledger, &march, "1100", "", 1, other);
+        for (what, sql, reason) in [
+            ("a currency in lower case", currency(&[("code", "'gbp'")]), "currencies_code_check"),
+            ("a currency of one letter", currency(&[("code", "'G'")]), "currencies_code_check"),
+            ("a currency of nine decimals", currency(&[("decimals", "9")]), "currencies_decimals_check"),
+            ("an unknown type", raw_account(&ctx.ledger, "9000", &[("type", "'income'")]), "accounts_type_check"),
+            ("an unknown rule", raw_account(&ctx.ledger, "9000", &[("parties", "'some'")]), "accounts_parties_check"),
+            (
+                "a counter at zero",
+                insert("accounting_sequences", &[
+                    ("ledger_id", &quoted(&ctx.ledger.id)),
+                    ("series", "'INV'"),
+                    ("scope", "'2026'"),
+                    ("next_value", "0"),
+                ], &[]),
+                "sequences_next_value_check",
+            ),
+            (
+                "a period without a day",
+                raw_period(&ctx.ledger, "2027-01", "2027-01-01", "2027-01-01", &[]),
+                "periods_range_check",
+            ),
+            (
+                "a lock version below zero",
+                insert("accounting_balance_locks", &[
+                    ("account_id", &account_id(&ctx.ledger, "1100")),
+                    ("currency", "'USD'"),
+                    ("version", "-1"),
+                ], &[]),
+                "balance_locks_version_check",
+            ),
+            ("a negative debit", certificate(&[("base_debit", "-1")]), "period_balances_base_check"),
+            ("a negative credit", certificate(&[("base_credit", "-1")]), "period_balances_base_check"),
+            ("an open period with a close time", in_march("closed_at = now()"), "periods_closed_check"),
+            ("an entry count below zero", in_march("entry_count = -1"), "periods_entry_count_check"),
+            ("an open period with a checksum", in_march(&format!("checksum = {NO_CHECKSUM}")), "periods_closed_check"),
+            ("a close without a checksum", in_march("status = 'closed', entry_count = 0"), "periods_closed_check"),
+        ] {
+            assert_db_refuses(ctx.db.try_exec(sql).await, what, reason);
+        }
+    }
+
+    async fn the_reversal_columns_of_an_entry_agree(mut ctx: Ctx) {
+        let entry = ctx.post(&sale("S1", 10_000, "2026-03-10")).await.unwrap();
+        let reversal = quoted(&ctx.reverse(&entry, "typo").await.unwrap().id);
+        let standing = quoted(&ctx.post(&sale("S2", 10_000, "2026-03-10")).await.unwrap().id);
+
+        for (what, reverses, is_reversal, reversed_is_reversal) in [
+            // Honest about it, so the foreign key finds the entry.
+            ("a reversal of a reversal", &*reversal, "true", "true"),
+            ("a reversal that is not marked as one", &standing, "false", "false"),
+            ("an ordinary entry that names another", &standing, "false", "null"),
+            ("a reversal of nothing", "null", "true", "null"),
+            ("a reversal of nothing, which was none", "null", "true", "false"),
+            ("an ordinary entry that reverses none", "null", "false", "false"),
+        ] {
+            let columns = [
+                ("reverses_entry_id", reverses),
+                ("is_reversal", is_reversal),
+                ("reversed_is_reversal", reversed_is_reversal),
+            ];
+            let rows = raw_pair(&ctx.ledger, "4000", "1100", &columns, &[]);
+            assert_db_refuses(attack(&mut ctx.db, &rows).await, what, "accounting_entries_reversal_check");
+        }
+    }
+}
+
 /// A user's 1.00 USD held for a payout: the payout, and the id of the entry that placed the hold.
 async fn held_payout(ctx: &mut Ctx) -> (Reference, String) {
     let pending = ChartAccount::new("2160", "Pending", AccountType::Liability).parties(PartyRule::Required);
@@ -1815,7 +2048,14 @@ fn raw_account(ledger: &Ledger, code: &str, other: Columns<'_>) -> String {
 }
 
 /// A certificate row in USD.
-fn certificate_row(ledger: &Ledger, period: &str, account: &str, party_key: &str, net: i64) -> String {
+fn certificate_row(
+    ledger: &Ledger,
+    period: &str,
+    account: &str,
+    party_key: &str,
+    net: i64,
+    other: Columns<'_>,
+) -> String {
     let row = [
         ("period_id", &*quoted(period)),
         ("account_id", &account_id(ledger, account)),
@@ -1825,7 +2065,7 @@ fn certificate_row(ledger: &Ledger, period: &str, account: &str, party_key: &str
         ("base_debit", &net.max(0).to_string()),
         ("base_credit", &(-net).max(0).to_string()),
     ];
-    insert("accounting_period_balances", &row, &[])
+    insert("accounting_period_balances", &row, other)
 }
 
 fn raw_close(period: &str, entries: i64) -> String {
