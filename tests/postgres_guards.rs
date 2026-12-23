@@ -8,10 +8,10 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use common::sql_log::{after_first, listen};
-use common::{Ctx, TestDb, TestTx, assert_refused, day, db_tests, draft, postgres_tests, sale};
+use common::{Ctx, TestDb, TestTx, assert_refused, day, db_tests, draft, expense, postgres_tests, sale};
 use general_ledger::{
-    AccountChange, AccountType, ChartAccount, EntryDraft, Error, Ledger, LedgerChange, Line, PartyRule, Period,
-    Reference, Result, install,
+    AccountChange, AccountType, ChartAccount, EntryDraft, Error, HoldStatus, Ledger, LedgerChange, Line, NewHold,
+    PartyRule, Period, Reference, Result, install,
 };
 use tokio::task::JoinHandle;
 
@@ -757,6 +757,26 @@ postgres_tests! {
         assert_eq!(day("2026-01-10"), reversal.unwrap().entry_date);
     }
 
+    async fn a_year_end_close_holds_its_retained_earnings_account(mut ctx: Ctx) {
+        ctx.start_books_on("2025-01-01").await;
+        ctx.post(&expense("E1", 100, "2025-05-01")).await.unwrap();
+        let retained = ctx.account("3900").await;
+        let (mut other, accounting) = (impatient(&ctx.db).await, ctx.accounting.clone());
+        let change = async move {
+            accounting.update_account(&mut other, &retained, &AccountChange::new().never_negative(true)).await
+        };
+
+        let (close, change) = after_first(
+            "accounting_transfer_sides",
+            change,
+            ctx.accounting.post_year_end_close(&mut ctx.db, &ctx.ledger, "2025", "3900", None),
+        ).await;
+        assert!(close.unwrap().is_some());
+        assert_waited(change, "the rule change waits");
+        let flag = "update accounting_accounts set never_negative = true where code = '3900'";
+        assert_db_refuses(ctx.db.try_exec(flag).await, "flag on the year-end account", "takes the year-end close");
+    }
+
     /// README.md, "Transactions".
     async fn a_serialization_failure_is_retried_by_the_documented_loop(mut ctx: Ctx) {
         ctx.accounting
@@ -1100,6 +1120,27 @@ postgres_tests! {
         assert_serialization_failure(posting, "the balance check read a stale snapshot");
     }
 
+    async fn a_revaluation_writes_a_new_version_of_the_ledger_row(mut ctx: Ctx) {
+        // Like a close: a REPEATABLE READ posting whose snapshot predates the run then fails to serialize on its ledger
+        // lock, instead of missing the run when it orders its entry id after it.
+        ctx.use_exchange_account(Some("7900")).await;
+        ctx.seed(&[exchange(), usdt_wallet().revaluable()]).await;
+        let deposit = draft("dep", "1", "deposit", "2026-03-10", "Deposit")
+            .increase(Line::new("1150", 100_000_000).currency("USDT").base_amount(10_000))
+            .and_then(|d| d.increase(("3000", 10_000)))
+            .unwrap();
+        ctx.post(&deposit).await.unwrap();
+        let version = format!("select xmin::text from accounting_ledgers where id = '{}'", ctx.ledger.id);
+
+        let before = ctx.db.value(version.clone()).await;
+        let run = ctx.accounting
+            .revalue(&mut ctx.db, &ctx.ledger, day("2026-03-15"), |_, _, units| Ok(units * 11 / 100_000), None)
+            .await
+            .unwrap();
+        assert!(run.is_some());
+        assert_ne!(before, ctx.db.value(version).await);
+    }
+
     async fn a_counter_committed_after_the_snapshot_is_never_number_zero(mut ctx: Ctx) {
         let mut other = patient(&ctx.db).await;
         let mut tx = begin_repeatable_read(&mut ctx.db).await;
@@ -1112,6 +1153,17 @@ postgres_tests! {
 
         let number = ctx.accounting.next_number(&mut tx, &ctx.ledger, "INV", "2026").await;
         assert_serialization_failure(number, "took a number from an invisible counter");
+    }
+
+    async fn a_hold_outcome_locks_the_placement(mut ctx: Ctx) {
+        let (payout, placed) = held_payout(&mut ctx).await;
+        let mut other = impatient(&ctx.db).await;
+        let lock = format!("select 1 from accounting_entries where id = '{placed}' for update");
+        assert!(!has_to_wait(&mut other, &lock).await);
+
+        let mut tx = ctx.db.begin().await;
+        ctx.accounting.holds(&ctx.ledger).release(&mut tx, &payout, None, None).await.unwrap();
+        assert!(has_to_wait(&mut other, &lock).await, "an outcome locks the placement");
     }
 
     async fn a_period_keeps_its_bounds_and_never_reopens_behind_a_close(mut ctx: Ctx) {
@@ -1194,6 +1246,26 @@ postgres_tests! {
         let result = ctx.db.try_exec(overlapping).await;
         worker.await.unwrap();
         assert_db_refuses(result, "racing overlap", "overlaps");
+    }
+
+    async fn hold_outcomes_need_read_committed(mut ctx: Ctx) {
+        let (payout, _) = held_payout(&mut ctx).await;
+
+        let mut tx = begin_repeatable_read(&mut ctx.db).await;
+        let release = ctx.accounting.holds(&ctx.ledger).release(&mut tx, &payout, None, None).await;
+        assert_refused!(release, Configuration, "READ COMMITTED");
+        tx.rollback().await;
+        let mut tx = begin_repeatable_read(&mut ctx.db).await;
+        let soft_close = ctx.accounting.soft_close_period(&mut tx, &ctx.ledger, "2026-02", None).await;
+        assert_refused!(soft_close, Configuration, "READ COMMITTED");
+        tx.rollback().await;
+        let mut tx = begin_repeatable_read(&mut ctx.db).await;
+        let reopen = ctx.accounting.reopen_period(&mut tx, &ctx.ledger, "2026-02", None).await;
+        assert_refused!(reopen, Configuration, "READ COMMITTED");
+        tx.rollback().await;
+
+        let status = ctx.accounting.holds(&ctx.ledger).status(&mut ctx.db, &payout).await.unwrap();
+        assert_eq!(Some(HoldStatus::Held), status);
     }
 
     async fn a_reversal_racing_one_with_another_date_is_refused(mut ctx: Ctx) {
@@ -1717,6 +1789,17 @@ postgres_tests! {
         }
         assert!(found.iter().any(|breach| breach.starts_with("entries_within_their_period: ")), "{found:#?}");
     }
+}
+
+/// A user's 1.00 USD held for a payout: the payout, and the id of the entry that placed the hold.
+async fn held_payout(ctx: &mut Ctx) -> (Reference, String) {
+    let pending = ChartAccount::new("2160", "Pending", AccountType::Liability).parties(PartyRule::Required);
+    ctx.seed(&[wallets(), pending]).await;
+    let (user, payout) = (ctx.customer.clone(), Reference::new("payout", 1));
+    ctx.post(&deposit("1", 100, &user)).await.unwrap();
+    let hold = NewHold::new("2150", "2160", 100).party(&user);
+    let placed = ctx.accounting.holds(&ctx.ledger).place(&mut ctx.db, &payout, &hold).await.unwrap();
+    (payout, placed.id)
 }
 
 fn raw_account(ledger: &Ledger, code: &str, other: Columns<'_>) -> String {
