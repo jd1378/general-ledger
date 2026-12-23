@@ -184,6 +184,11 @@ final class Runner
         if (isset($set['calendar'])) {
             $set['calendar'] = self::CALENDARS[$set['calendar']] ?? $set['calendar'];
         }
+        if (array_key_exists('owner', $set)) {
+            // What owner()->associate() sets; that needs a class for the type of the owner before.
+            [$set['owner_type'], $set['owner_id']] = $set['owner'] ?? [null, null];
+            unset($set['owner']);
+        }
         $this->ledger($op)->update($set);
 
         return ['done' => true];
@@ -206,11 +211,13 @@ final class Runner
             $set['parent_id'] = null;
         }
         unset($set['parent']);
+        $account = $ledger->account($op['account']);
         if (array_key_exists('archived', $set)) {
-            $set['archived_at'] = $set['archived'] ? now() : null;
+            // The application writes this column: the crate's archived(true) keeps the time of an account already archived.
+            $set['archived_at'] = $set['archived'] ? $account->archived_at ?? now() : null;
             unset($set['archived']);
         }
-        $ledger->account($op['account'])->update($set);
+        $account->update($set);
 
         return ['done' => true];
     }

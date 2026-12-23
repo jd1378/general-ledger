@@ -54,6 +54,8 @@ One JSON object per line:
 | `raw` | `sql`, `renames`?: SQL around the package with triggers and foreign keys off, to plant what `verify` must find. `{e1}`, `{L1/1100}` and `{L1/2026-03}` stand for ids |
 | `foreign_keys` | `on` (SQLite only) |
 
+Two changes have no call of their own in the PHP package, so its runner writes the columns an application would: `owner` sets `owner_type` and `owner_id`, as `owner()->associate()` does, and `archived` sets `archived_at`, unless the account is archived already.
+
 A line is `{"up": code, "amount": n}` or `{"down": code, "amount": n}` with `party`, `currency`, `base`, `memo` and `of` (the ledger of the account) as needed, or `{"gain": currency, "base": n}` or `{"loss": currency, "base": n}`.
 
 ## Output

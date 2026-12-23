@@ -90,7 +90,7 @@ impl Comparison {
             }
             if let Some(reason) = self.deliberate(op, expected, actual) {
                 *self.allowed.entry(reason).or_default() += 1;
-                if expected["entry"].is_string() || expected["currency"].is_string() {
+                if expected["entry"].is_string() || expected["currency"].is_string() || expected["done"] == true {
                     // PHP wrote what the crate refused.
                     self.left += 1;
                     return false;
@@ -271,6 +271,19 @@ impl Comparison {
             && op["source"].as_array().is_some_and(|s| s.iter().any(has_nul))
         {
             return Some("a NUL byte in the document of a hold's status is refused");
+        }
+        // PHP looks at an owner only when it creates the ledger. Later it is stored as it is, or the column is too short.
+        let owner = |i: usize| op["set"]["owner"][i].as_str().unwrap_or_default();
+        let is_storable =
+            |text: &str, length| !text.is_empty() && !text.contains('\0') && text.chars().count() <= length;
+        if op["op"] == "update_ledger"
+            && actual["error"] == "InvalidArgument"
+            && says(actual, "message", "A ledger owner")
+            && (expected["done"] == true || says(expected, "driver_message", "value too long"))
+            && op["set"]["owner"].is_array()
+            && !(is_storable(owner(0), 100) && is_storable(owner(1), 64))
+        {
+            return Some("a new owner is checked as the first one is");
         }
         let unknown = ["unknown account type '", "unknown period status '", "unknown parties rule '"];
         if actual["error"] == "Database" && unknown.iter().any(|text| says(actual, "driver_message", text)) {

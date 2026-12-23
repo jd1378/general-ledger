@@ -323,6 +323,7 @@ impl Runner {
                 "calendar" => change.calendar(calendar_name(new)),
                 "fiscal_year_start_month" => change.fiscal_year_start_month(small(value)?),
                 "exchange_account" => change.exchange_account(value.as_str()),
+                "owner" => change.owner(reference(value).as_ref()),
                 other => panic!("unknown setting {other}"),
             };
         }

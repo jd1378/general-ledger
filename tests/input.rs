@@ -85,6 +85,31 @@ db_tests! {
         assert_refused!(created, InvalidArgument, "needs a type and a key");
     }
 
+    async fn a_new_owner_is_checked_as_the_first_one_is(mut ctx: Ctx) {
+        let ledger = ctx.ledger.clone();
+        let long = "x".repeat(101);
+        for (kind, id, text) in [
+            ("", "1", "needs a type and a key"),
+            ("team", "", "needs a type and a key"),
+            (&*long, "1", "at most 100 characters"),
+            ("team", &long[..65], "at most 64 characters"),
+            ("te\0am", "1", "NUL byte"),
+            ("team", "1\0", "NUL byte"),
+        ] {
+            let change = LedgerChange::new().owner(Some(&Reference::new(kind, id))).name("Not kept");
+            let changed = ctx.accounting.update_ledger(&mut ctx.db, &ledger, &change).await;
+            assert_refused!(changed, InvalidArgument, text);
+        }
+        assert_eq!(Some(&ledger), ctx.accounting.ledger(&mut ctx.db, &ledger.id).await.unwrap().as_ref());
+
+        let owner = Reference::new("team", &long[..64]);
+        let owned = LedgerChange::new().owner(Some(&owner));
+        let changed = ctx.accounting.update_ledger(&mut ctx.db, &ledger, &owned).await.unwrap();
+        assert_eq!(Some(&owner), changed.owner.as_ref());
+        let changed = ctx.accounting.update_ledger(&mut ctx.db, &ledger, &LedgerChange::new().owner(None)).await.unwrap();
+        assert_eq!(None, changed.owner);
+    }
+
     async fn malformed_keys_and_chart_rows_are_named_not_raw_errors(mut ctx: Ctx) {
         for key in ["2026-1", "2026-13", "2026-01\n", "(", ""] {
             assert_refused!(ctx.soft_close(key).await, InvalidArgument, "Not a");

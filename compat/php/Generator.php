@@ -614,8 +614,9 @@ final class Generator
     private function settingsChange(string $l): array
     {
         $ledger = $this->model($l);
+        $owner = fn () => ['owner' => $this->chance(70) ? $this->party() : null];
 
-        return ['op' => 'update_ledger', 'ledger' => $l, 'set' => match ($this->int(0, 7)) {
+        return ['op' => 'update_ledger', 'ledger' => $l, 'set' => match ($this->int(0, 9)) {
             0 => ['name' => $this->text()],
             1 => ['timezone' => $this->pick(['UTC', 'Asia/Tehran', 'Mars/Base', ''])],
             2, 3 => ['starts_on' => $ledger->starts_on->addDays($this->pick([-400, -31, 20, 300]))->toDateString()],
@@ -623,6 +624,8 @@ final class Generator
             5 => ['fiscal_year_start_month' => $this->pick([1, 7, 0, 13])],
             6 => ['exchange_account' => $this->books[$l]['codes'][$this->pick(['exchange', 'fees', 'cash'])]],
             7 => ['base_currency' => $this->pick(['USD', 'EUR'])],
+            8 => $owner(),
+            9 => $owner() + $this->pick([['name' => $this->text()], ['fiscal_year_start_month' => 7], ['timezone' => 'Asia/Tehran']]),
         }];
     }
 

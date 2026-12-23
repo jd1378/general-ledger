@@ -9,8 +9,9 @@ scenarios=$(mktemp) recorded=$(mktemp)
 trap 'rm -f "$scenarios" "$recorded"' EXIT
 
 php "$root/compat/php/handwritten.php" --package="$package" \
-    everyday text meta input chart currencies 'ledger settings' exchange 'no exchange account' 'largest numbers' \
-    'the line limit' periods 'periods out of order' 'stray certificate rows' dates 'today in Asia/Tehran' \
+    everyday text meta input chart currencies 'ledger settings' 'an owner that cannot be stored 0' \
+    'an owner that cannot be stored 3' exchange 'no exchange account' 'largest numbers' 'the line limit' periods \
+    'periods out of order' 'stray certificate rows' dates 'today in Asia/Tehran' \
     'year end jalali' 'years in order' 'a year that nets to zero' revaluation 'revaluation in closed periods' holds \
     'false placements' 'never negative' 'never negative and contra' numbering 'a series documents used' \
     'a rolled back posting gives its number back' isolation 'one transaction' purge \

@@ -166,7 +166,8 @@ final class Handwritten
             $s->op('create_ledger', $with + ['as' => "M{$i}", 'name' => 'x', 'base' => 'USD', 'starts_on' => '2026-01-01', 'timezone' => 'UTC']);
         }
         $changes = [['timezone' => 'Asia/Tehran'], ['timezone' => 'nowhere'], ['base_currency' => 'EUR'], ['base_currency' => 'USD'], ['starts_on' => '2025-12-01'], ['starts_on' => '2026-02-01'], ['starts_on' => '2026-01-01'], ['fiscal_year_start_month' => 4], ['fiscal_year_start_month' => 0], ['fiscal_year_start_month' => 1],
-            ['calendar' => 'jalali'], ['calendar' => 'monthly'], ['calendar' => 'lunar'], ['exchange_account' => '5100'], ['exchange_account' => '7900'], ['exchange_account' => null], ['exchange_account' => '7900'], ['name' => 'Renamed'], ['name' => str_repeat('n', 256)], ['timezone' => 'UTC']];
+            ['calendar' => 'jalali'], ['calendar' => 'monthly'], ['calendar' => 'lunar'], ['exchange_account' => '5100'], ['exchange_account' => '7900'], ['exchange_account' => null], ['exchange_account' => '7900'], ['name' => 'Renamed'], ['name' => str_repeat('n', 256)], ['timezone' => 'UTC'],
+            ['owner' => ['team', '7']], ['owner' => ['team', '7']], ['owner' => ['a:b', 'ن'], 'name' => 'Owned'], ['owner' => ['refused', '1'], 'starts_on' => '2026-02-01'], ['owner' => ['refused', '1'], 'timezone' => 'nowhere'], ['owner' => [str_repeat('ن', 100), str_repeat('ن', 64)]], ['owner' => null]];
         $all = fn () => array_map(fn (array $set) => $s->op('update_ledger', ['set' => $set]), $changes);
         $all();
         $s->op('prepare_periods', ['from' => '2026-01-01', 'to' => '2026-01-31']);
@@ -178,6 +179,10 @@ final class Handwritten
         $s->op('update_ledger', ['set' => ['exchange_account' => '4000']])->close('2026-01');
         $all();
         yield $s->look();
+
+        foreach ([['', '1'], ['u', ''], [str_repeat('t', 101), '1'], ['u', str_repeat('i', 65)], ["u\0v", '1'], ['u', "1\0002"]] as $i => $owner) {
+            yield (new Story("an owner that cannot be stored {$i}"))->books()->op('update_ledger', ['set' => ['owner' => $owner, 'name' => 'Not kept']]);
+        }
     }
 
     private static function currencies(): iterable
