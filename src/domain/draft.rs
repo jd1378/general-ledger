@@ -429,4 +429,13 @@ mod tests {
             .as_adjusting_entry();
         assert_eq!("e1e6f113a1971e935a5d9f2e8ab6bae7c9e709d8ed4ee0cb6dcf281ea06b1fdf", everything.fingerprint("USD"));
     }
+
+    #[test]
+    fn a_field_cannot_imitate_another_line_in_the_fingerprint() {
+        let to = |id: &str| Line::new("1100", 100).party(&Reference::new("customer", id));
+        let a = draft().increase(to("7")).unwrap().decrease(("1200", 100)).unwrap();
+        let b = draft().increase(to("7\x1e-\x1f1200\x1fUSD\x1f100\x1f\x1f\x1f")).unwrap();
+
+        assert_ne!(a.fingerprint("USD"), b.fingerprint("USD"));
+    }
 }
