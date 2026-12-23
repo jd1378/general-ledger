@@ -58,6 +58,25 @@ macro_rules! postgres_tests {
 }
 pub(crate) use postgres_tests;
 
+/// As [`db_tests`], for raw writes that PostgreSQL refuses by itself: its run does not list them, so it does not look
+/// as if they ran.
+macro_rules! sqlite_tests {
+    ($($(#[$meta:meta])* async fn $name:ident($($arg:tt)+) $body:block)*) => {$(
+        $(#[$meta])*
+        mod $name {
+            use super::*;
+
+            async fn body($($arg)+) $body
+
+            #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+            async fn sqlite() {
+                common::run(common::Kind::Sqlite, body).await;
+            }
+        }
+    )*};
+}
+pub(crate) use sqlite_tests;
+
 /// What a test starts from.
 pub trait Start: Sized + Send + 'static {
     fn start(db: TestDb) -> impl Future<Output = Self> + Send;

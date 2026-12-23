@@ -143,4 +143,28 @@ mod tests {
         certificate.add(&row("b", "", 5, 5, 0));
         assert_eq!("282230484ea900a4517ed269883da71c47182f1e19f9b3c44a827b5b48202805", certificate.checksum());
     }
+
+    #[test]
+    fn a_certificate_checksum_cannot_collide_through_party_ids() {
+        let checksum = |rows: &[(&str, i64)]| {
+            let mut certificate = Certificate::new(2);
+            for (party, net_amount) in rows {
+                certificate.add(&PeriodTotal {
+                    account_id: "acc".into(),
+                    currency: "USD".into(),
+                    party_key: (*party).into(),
+                    net_amount: *net_amount,
+                    base_debit: 0,
+                    base_credit: 0,
+                });
+            }
+            certificate.checksum()
+        };
+
+        let one_row = checksum(&[("T:x\", 1, 0, 0]\n[\"acc\", \"USD\", \"T:y", 5)]);
+        assert_ne!(one_row, checksum(&[("T:x", 1), ("T:y", 5)]));
+        // As this crate writes a row, without the spaces.
+        let one_row = checksum(&[("T:x\",1,0,0]\n[\"acc\",\"USD\",\"T:y", 5)]);
+        assert_ne!(one_row, checksum(&[("T:x", 1), ("T:y", 5)]));
+    }
 }
