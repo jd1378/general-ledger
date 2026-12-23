@@ -757,6 +757,30 @@ db_tests! {
         ctx.post(&withdrawal.unwrap()).await.unwrap();
         assert_refused!(revalue(&mut ctx, "2026-03-14", |_, _, _| Ok(1)).await, InvalidEntry, "0 for no units");
     }
+
+    /// Not in the PHP tests, which would not notice a result that widens the tolerance of the entry it is in.
+    async fn an_exchange_result_earns_no_tolerance_for_another_currency(mut ctx: Ctx) {
+        seed_wallets(&mut ctx).await;
+        ctx.seed(&[
+            ChartAccount::new("1110", "EUR bank", AccountType::Asset).fixed_currency("EUR"),
+            ChartAccount::new("1160", "USDT cold wallet", AccountType::Asset).fixed_currency("USDT"),
+        ])
+        .await;
+        // The USDT result is carried exactly; the EUR exchange is `gap` off, with three converting lines in the entry.
+        let exchange = |gap: i64| {
+            draft("x", &gap.to_string(), "r", "2026-03-10", "x")
+                .increase(usdt("1150", 100, 110))
+                .and_then(|d| d.decrease(usdt("1160", 100, 100)))
+                .and_then(|d| d.exchange_gain("USDT", 10))
+                .and_then(|d| d.increase(foreign("1110", 100, "EUR", 200 + gap)))
+                .and_then(|d| d.decrease(("1100", 200)))
+                .unwrap()
+        };
+
+        assert_refused!(ctx.post(&exchange(4)).await, InvalidEntry, "Base amounts differ by 4");
+        ctx.post(&exchange(3)).await.unwrap();
+        assert_eq!(13, ctx.bal("7900").await);
+    }
 }
 
 #[test]
