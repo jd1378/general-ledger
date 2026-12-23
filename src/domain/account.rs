@@ -169,3 +169,19 @@ impl Account {
         self.archived_at.is_some()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn account_type_directions() {
+        assert!(AccountType::Asset.is_debit_normal());
+        assert!(!AccountType::Revenue.is_debit_normal());
+        assert_eq!(100, AccountType::Revenue.natural_balance(-100, false).unwrap());
+        // A contra revenue account (sales returns) normally holds a debit.
+        assert_eq!(-100, AccountType::Revenue.natural_balance(-100, true).unwrap());
+        assert_eq!(100, AccountType::Revenue.natural_balance(100, true).unwrap());
+        assert!(!AccountType::Expense.is_permanent());
+    }
+}
