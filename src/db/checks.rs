@@ -6,9 +6,11 @@
 use std::collections::HashMap;
 
 use jiff::civil::Date;
+use sqlx::Connection as _;
 
-use super::{Conn, Row, Val};
+use super::{Conn, Row, Tx, Val};
 use crate::domain::breach::Breach;
+use crate::domain::entry::{FISCAL_YEAR_SOURCE, HOLD_END_PURPOSE, HOLD_PURPOSE};
 use crate::domain::pairer::TransferKind;
 use crate::error::Result;
 
@@ -17,6 +19,35 @@ const LIMIT: usize = Breach::LIST_LIMIT + 1;
 /// `'a', 'b'`: only ever given this crate's own constants.
 fn quoted(values: impl IntoIterator<Item = &'static str>) -> String {
     values.into_iter().map(|v| format!("'{v}'")).collect::<Vec<_>>().join(", ")
+}
+
+/// A transaction, or a savepoint inside the caller's, for reading. On SQLite it takes no write lock, unlike
+/// [`Conn::begin`]: a long check does not hold up postings.
+pub(crate) async fn begin_reading<'t>(conn: &'t mut Conn<'_>) -> Result<Tx<'t>> {
+    Ok(match conn {
+        #[cfg(feature = "postgres")]
+        Conn::Postgres(c) => Tx::Postgres(c.begin().await?),
+        #[cfg(feature = "sqlite")]
+        Conn::Sqlite(c) => Tx::Sqlite(c.begin().await?),
+    })
+}
+
+/// Makes the transaction, before its first query, read one snapshot. SQLite's reads one by itself.
+pub(crate) async fn read_one_snapshot(conn: &mut Conn<'_>) -> Result<()> {
+    if conn.is_postgres() {
+        conn.execute("set transaction isolation level repeatable read, read only", &[]).await?;
+    }
+    Ok(())
+}
+
+/// The ids of the next ledgers after `after`, at most 100.
+pub(crate) async fn ledger_ids(conn: &mut Conn<'_>, after: &str) -> Result<Vec<String>> {
+    ids(
+        conn,
+        "select id from accounting_ledgers where id > $1 order by id limit 100".to_owned(),
+        &[Val::Text(after)],
+    )
+    .await
 }
 
 async fn ids(conn: &mut Conn<'_>, sql: String, args: &[Val<'_>]) -> Result<Vec<String>> {
@@ -215,11 +246,13 @@ pub(crate) enum BadReversal {
 }
 
 pub(crate) async fn bad_reversals(conn: &mut Conn<'_>, ledger_id: &str, what: BadReversal) -> Result<Vec<String>> {
+    let final_entry = format!(
+        "(o.source_type = '{FISCAL_YEAR_SOURCE}' or o.purpose in ({}))",
+        quoted([HOLD_PURPOSE, HOLD_END_PURPOSE])
+    );
     let (join, condition) = match what {
         BadReversal::OfAReversal => ("join", "o.reverses_entry_id is not null"),
-        BadReversal::OfAFinalEntry => {
-            ("join", "(o.source_type = 'accounting_fiscal_year' or o.purpose in ('hold', 'hold_end'))")
-        }
+        BadReversal::OfAFinalEntry => ("join", final_entry.as_str()),
         BadReversal::OfAnotherLedger => ("left join", "r.reverses_entry_id is not null and o.id is null"),
         BadReversal::BeforeItsOriginal => ("join", "r.entry_date < o.entry_date"),
     };
@@ -353,16 +386,20 @@ pub(crate) async fn numbered_entries(conn: &mut Conn<'_>, ledger_id: &str) -> Re
 pub(crate) struct BadBalance {
     pub(crate) code: String,
     pub(crate) currency: String,
-    pub(crate) party: Option<(String, String)>,
+    /// Only a raw write leaves one without the other.
+    pub(crate) party_type: Option<String>,
+    pub(crate) party_id: Option<String>,
     pub(crate) sum: i64,
 }
 
 fn bad_balance(row: &Row) -> Result<BadBalance> {
-    let party = match row.opt_text("party_id")? {
-        Some(id) => Some((row.opt_text("party_type")?.unwrap_or_default(), id)),
-        None => None,
-    };
-    Ok(BadBalance { code: row.text("code")?, currency: row.text("currency")?, party, sum: row.sum("total")? })
+    Ok(BadBalance {
+        code: row.text("code")?,
+        currency: row.text("currency")?,
+        party_type: row.opt_text("party_type")?,
+        party_id: row.opt_text("party_id")?,
+        sum: row.sum("total")?,
+    })
 }
 
 /// The `never_negative` balances that are below zero at the end of `today` or of a later day with rows, at their lowest.
