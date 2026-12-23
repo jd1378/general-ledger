@@ -36,6 +36,7 @@ db_tests! {
         let receivables = accounting.account(&mut *db, ledger, "1200").await.unwrap();
         let balance = accounting.balance(&mut *db, &receivables, None, Some(&party), None).await;
         assert_refused!(balance, InvalidArgument, "NUL byte");
+        assert_refused!(accounting.holds(ledger).status(&mut *db, &party).await, InvalidArgument, "NUL byte");
         assert_refused!(accounting.account(&mut *db, ledger, "1100\0x").await, InvalidArgument, "NUL byte");
         let renamed = accounting.update_account(&mut *db, &receivables, &AccountChange::new().name("a\0b")).await;
         assert_refused!(renamed, InvalidArgument, "NUL byte");
@@ -79,6 +80,7 @@ db_tests! {
             assert_refused!(ctx.soft_close(key).await, InvalidArgument, "Not a");
             assert_refused!(ctx.hard_close(key).await, InvalidArgument, "Not a");
             assert_refused!(ctx.reopen(key).await, InvalidArgument, "Not a");
+            assert_refused!(ctx.close_year(key, "3900").await, InvalidArgument, "Not a");
         }
     }
 

@@ -6,8 +6,8 @@ use std::collections::HashMap;
 
 use common::{Ctx, assert_refused, day, db_tests, draft, expense, sale, sqlite_tests};
 use general_ledger::{
-    AccountChange, AccountType, ChartAccount, Entry, EntryDraft, JalaliMonthlyCalendar, LedgerChange, Line, NewLedger,
-    PartyRule, Reference, Result,
+    AccountChange, AccountType, ChartAccount, Entry, EntryDraft, JalaliMonthlyCalendar, LedgerChange, Line, NewHold,
+    NewLedger, PartyRule, Reference, Result,
 };
 
 /// Debit account, credit account and amount of each transfer, sorted.
@@ -282,11 +282,10 @@ db_tests! {
             .and_then(|d| d.increase(usdt("2150", 100, 100).party(&customer)))
             .unwrap();
         accounting.post(&mut *db, &ledger, &deposit).await.unwrap();
-        let withdrawal = draft("wd", "1", "ask", "2026-03-10", "Withdrawal")
-            .decrease(usdt("2150", 40, 40).party(&customer))
-            .and_then(|d| d.increase(usdt("2160", 40, 40).party(&customer)))
-            .unwrap();
-        accounting.post(&mut *db, &ledger, &withdrawal).await.unwrap();
+        let hold = NewHold::new("2150", "2160", 40).party(&customer).currency("USDT").base_amount(40);
+        accounting.holds(&ledger).place(&mut *db, &Reference::new("invoice", 1), &hold).await.unwrap();
+        let doubled = accounting.revalue(&mut *db, &ledger, day("2026-03-14"), |_, _, units| Ok(units * 2), None).await;
+        assert!(doubled.unwrap().is_some());
         let mut tx = db.begin().await;
         accounting.next_number(&mut tx, &ledger, "INV", "2026").await.unwrap();
         tx.commit().await.unwrap();

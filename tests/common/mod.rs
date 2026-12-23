@@ -2,6 +2,7 @@
 #![allow(dead_code, unused_imports, unused_macros)]
 
 mod db;
+pub mod race;
 pub mod sql_log;
 
 use std::sync::{Arc, Mutex};
@@ -191,6 +192,11 @@ impl Ctx {
 
     pub async fn hard_close(&mut self, key: &str) -> Result<Period> {
         self.accounting.hard_close_period(&mut self.db, &self.ledger, key, None).await
+    }
+
+    /// Posts the year-end close of a fiscal year into the account `into`.
+    pub async fn close_year(&mut self, year: &str, into: &str) -> Result<Option<Entry>> {
+        self.accounting.post_year_end_close(&mut self.db, &self.ledger, year, into, None).await
     }
 
     pub async fn reopen(&mut self, key: &str) -> Result<Period> {

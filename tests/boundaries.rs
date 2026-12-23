@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{Ctx, TestDb, assert_refused, db_tests, draft, postgres_tests, sale};
+use common::{Ctx, TestDb, assert_refused, db_tests, draft, expense, postgres_tests, sale};
 use general_ledger::{AccountType, ChartAccount, EntryDraft, Line, PeriodStatus, Reference};
 
 async fn seed_credit(ctx: &mut Ctx) {
@@ -146,6 +146,26 @@ db_tests! {
         ctx.accounting.config_mut().sequential_close = false;
         ctx.hard_close("2026-02").await.unwrap();
         assert_refused!(ctx.reopen("2026-01").await, PeriodNotClosable, "behind a hard close");
+    }
+
+    async fn a_year_with_only_expenses_is_closed_before_its_last_period(mut ctx: Ctx) {
+        ctx.start_books_on("2025-12-01").await;
+        ctx.post(&expense("E1", 100, "2025-12-10")).await.unwrap();
+        assert_refused!(ctx.hard_close("2025-12").await, PeriodNotClosable, "year-end close of fiscal year 2025");
+        ctx.close_year("2025", "3900").await.unwrap();
+        assert!(ctx.hard_close("2025-12").await.unwrap().is_closed());
+    }
+
+    async fn an_unchanged_rerun_after_ten_runs_returns_the_tenth(mut ctx: Ctx) {
+        ctx.start_books_on("2025-01-01").await;
+        let mut last = None;
+        for i in 1..=10 {
+            ctx.post(&sale(&format!("S{i}"), 100, "2025-05-01")).await.unwrap();
+            last = ctx.close_year("2025", "3900").await.unwrap();
+        }
+        let last = last.unwrap();
+        assert_eq!("year_end_close:10", last.purpose);
+        assert_eq!(last.id, ctx.close_year("2025", "3900").await.unwrap().unwrap().id);
     }
 }
 
