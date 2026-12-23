@@ -95,7 +95,7 @@ The tables, the texts in them and the fingerprints are those of the PHP package 
 
 - `tests/common/`: a test declared with `db_tests!` runs on both databases, each time in books of its own. SQLite runs in memory.
 - `tests/postgres_guards.rs`: attacks the tables with raw SQL and checks which guard refuses, and races two connections.
-- PostgreSQL tests need `DATABASE_URL_TEST`. The database's name must contain `test`, and the role must be a superuser: some tests switch the triggers off to plant damage for `verify()`.
+- PostgreSQL tests need `DATABASE_URL_TEST`. Without it they pass without running, and a note says so. Each one works in a schema of its own and drops it. The role must be a superuser: some tests switch the triggers off to plant damage for `verify()`.
 
 `PORTING.md` maps the tests to those of the PHP package.
 

@@ -81,7 +81,9 @@ jiff = "1"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls"] }
 ```
 
-The features `postgres` and `sqlite` are both on by default; name the one you need and the other is not compiled. The crate chooses no async runtime and no TLS: your own `sqlx` dependency does. `cargo add tokio --features macros,rt-multi-thread` is what the example above needs on top.
+The features `postgres` and `sqlite` are both on by default; name the one you need and the other is not compiled. The calls take sqlx's connections, so your sqlx has to be 0.9 too. The crate chooses no async runtime and no TLS: your own `sqlx` dependency does.
+
+The first example needs the feature `sqlite`, and `cargo add tokio --features macros,rt-multi-thread`.
 
 The oldest supported Rust version is the `rust-version` in `Cargo.toml`.
 
