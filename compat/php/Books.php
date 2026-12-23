@@ -90,6 +90,17 @@ final class Books
         self::$migrated = true;
     }
 
+    /** @return array<string, list<array<string, mixed>>> every row as it is stored */
+    public function rows(): array
+    {
+        $rows = [];
+        foreach (explode(', ', self::TABLES) as $table) {
+            $rows[$table] = DB::table($table)->when($table === 'accounting_transfers', fn ($q) => $q->orderBy('id'))->get()->map(fn ($row) => (array) $row)->all();
+        }
+
+        return $rows;
+    }
+
     public function connect(): Connection
     {
         while (DB::transactionLevel() > 0) {

@@ -1,12 +1,10 @@
 //! PHP and Rust take turns on one database, each going on in what the other wrote.
 
-use std::io::{BufRead as _, BufReader, Write as _};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-
 use serde_json::{Value, json};
 
 use crate::Failure;
 use crate::link::Database;
+use crate::php::Php;
 use crate::runner::Runner;
 use crate::{books, dump};
 
@@ -48,10 +46,7 @@ pub fn with_replays(mut scenario: Value, results: &Value) -> Value {
 pub struct Alternation {
     database: String,
     is_php_first: bool,
-    /// Asked first, stopped last.
-    _php: Child,
-    to_php: ChildStdin,
-    from_php: BufReader<ChildStdout>,
+    php: Php,
     turns: usize,
     by_php: usize,
     by_rust: usize,
@@ -60,19 +55,11 @@ pub struct Alternation {
 
 impl Alternation {
     /// `is_php_first`: PHP creates the tables and empties them for each scenario, else the crate does.
-    pub async fn start(database: &str, php: &str, is_php_first: bool) -> Result<Self, Failure> {
-        let mut child = Command::new("sh")
-            .args(["-c", &format!("exec {php} --database={database}")])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()?;
-        let (to_php, from_php) = (child.stdin.take().ok_or("no input")?, child.stdout.take().ok_or("no output")?);
+    pub fn start(database: &str, php: &str, is_php_first: bool) -> Result<Self, Failure> {
         Ok(Self {
             database: database.into(),
             is_php_first,
-            _php: child,
-            to_php,
-            from_php: BufReader::new(from_php),
+            php: Php::start(php, database)?,
             turns: 0,
             by_php: 0,
             by_rust: 0,
@@ -87,14 +74,6 @@ impl Alternation {
         )
     }
 
-    fn ask_php(&mut self, segment: &Value) -> Result<Value, Failure> {
-        writeln!(self.to_php, "{segment}")?;
-        self.to_php.flush()?;
-        let mut line = String::new();
-        self.from_php.read_line(&mut line)?;
-        Ok(serde_json::from_str(&line)?)
-    }
-
     pub async fn run(&mut self, scenario: &Value) -> Result<Value, Failure> {
         let name = &scenario["name"];
         let mut random = Random::new(name.as_str().unwrap_or_default());
@@ -104,7 +83,7 @@ impl Alternation {
         if self.is_php_first {
             // No state: empty the database.
             state =
-                self.ask_php(&json!({"name": name, "config": scenario["config"], "ops": [], "keep": true}))?["state"]
+                self.php.ask(&json!({"name": name, "config": scenario["config"], "ops": [], "keep": true}))?["state"]
                     .take();
         }
         let mut database = Database::open(&self.database).await?;
@@ -135,7 +114,7 @@ impl Alternation {
             if sides[from] {
                 self.by_php += to - from;
                 let segment = json!({"name": name, "ops": ops[from..to], "state": state, "keep": true});
-                let mut answer = self.ask_php(&segment)?;
+                let mut answer = self.php.ask(&segment)?;
                 results.append(answer["results"].as_array_mut().ok_or("no results")?);
                 state = answer["state"].take();
             } else {
@@ -151,7 +130,7 @@ impl Alternation {
         // Both sides look at the end: they must see the same books.
         rust.resume(&mut database.link(), &state).await?;
         let tables = dump::tables(&mut database.link(), &mut rust.names).await?;
-        let other = self.ask_php(&json!({"name": name, "ops": [], "state": state}))?["tables"].take();
+        let other = self.php.ask(&json!({"name": name, "ops": [], "state": state}))?["tables"].take();
         Ok(json!({"name": name, "results": results, "tables": tables, "other_tables": other}))
     }
 }

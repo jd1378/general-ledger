@@ -10,7 +10,7 @@ declare(strict_types=1);
  *
  * --database: sqlite (in memory), an SQLite file, or postgres://user:password@host:port/name. It is emptied before each
  * scenario, but not before one that has a "state": that one goes on where the run that returned the state stopped.
- * A scenario with "keep" returns the "state" instead of the tables.
+ * A scenario with "keep" returns the "state" instead of the tables, and with "export" the raw "rows" too.
  * --src and --hits: see coverage.php.
  */
 
@@ -37,6 +37,9 @@ foreach ($scenarios as $json) {
     $runner->configure($scenario['config'] ?? []);
     $results = array_map($runner->run(...), $scenario['ops']);
     $rest = $scenario['keep'] ?? false ? ['state' => $runner->state()] : ['tables' => (new Dump($runner->names))->tables()];
+    if ($scenario['export'] ?? false) {
+        $rest['rows'] = $books->rows();
+    }
     echo encode(['name' => $scenario['name'], 'results' => $results] + $rest), "\n";
 }
 if (isset($options['hits'])) {

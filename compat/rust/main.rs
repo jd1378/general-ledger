@@ -5,6 +5,7 @@
 //! compat compare scenarios.jsonl expected.jsonl actual.jsonl [--all]
 //! compat replays scenarios.jsonl results.jsonl > turns.jsonl
 //! compat alternate --database=... --php="php run.php --package=..." [--first=php] < turns.jsonl > results.jsonl
+//! compat record --postgres=... --php="php run.php --package=..." [--hand-over=name,name] < scenarios.jsonl > recorded.jsonl
 //! ```
 
 mod alternation;
@@ -13,6 +14,8 @@ mod comparison;
 mod dump;
 mod link;
 mod names;
+mod php;
+mod recording;
 mod runner;
 
 use std::fs::File;
@@ -42,7 +45,8 @@ async fn main() -> Result<(), Failure> {
         Some("run") => {
             let mut open = Database::open(&database).await?;
             for scenario in lines(io::stdin()) {
-                writeln!(out, "{}", books::run(&mut open, &database, &scenario?).await?)?;
+                books::reset(&mut open, &database).await?;
+                writeln!(out, "{}", books::run(&mut open.link(), &scenario?).await?)?;
             }
         }
         Some("compare") if files.len() == 3 => {
@@ -59,13 +63,29 @@ async fn main() -> Result<(), Failure> {
         Some("alternate") => {
             let php = option("php").ok_or("--php is the command that runs php/run.php")?;
             let first = option("first").unwrap_or_else(|| "php".into());
-            let mut turns = alternation::Alternation::start(&database, &php, first == "php").await?;
+            let mut turns = alternation::Alternation::start(&database, &php, first == "php")?;
             for scenario in lines(io::stdin()) {
                 writeln!(out, "{}", turns.run(&scenario?).await?)?;
             }
             eprintln!("{}", turns.summary());
         }
-        _ => return Err("run, compare, replays or alternate: see compat/README.md".into()),
+        Some("record") => {
+            let php = option("php").ok_or("--php is the command that runs php/run.php")?;
+            let postgres = option("postgres").ok_or("--postgres is the URL of a database to wipe")?;
+            let hand_over = option("hand-over").unwrap_or_default();
+            let mut recording = recording::Recording::start(&php, &postgres)?;
+            for scenario in lines(io::stdin()) {
+                let scenario = scenario?;
+                let mut recorded = recording.record(&scenario)?;
+                if hand_over.split(',').any(|name| scenario["name"] == name) {
+                    recorded.extend(recording.hand_over(&scenario)?);
+                }
+                for line in recorded {
+                    writeln!(out, "{line}")?;
+                }
+            }
+        }
+        _ => return Err("run, compare, replays, alternate or record: see compat/README.md".into()),
     }
     Ok(())
 }

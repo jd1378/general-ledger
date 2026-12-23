@@ -16,22 +16,19 @@ pub async fn reset(database: &mut Database, name: &str) -> Result<(), Failure> {
     } else if !name.rsplit('/').next().unwrap_or_default().contains("test") {
         return Err(format!("Refusing to wipe {name}: its name must contain 'test'.").into());
     }
-    let mut link = database.link();
-    let installed = if link.is_postgres() {
-        "select 1 from information_schema.tables where table_schema = 'public' and table_name = 'accounting_ledgers'"
-    } else {
-        "select 1 from sqlite_master where name = 'accounting_ledgers'"
-    };
-    if link.rows(installed).await?.is_empty() {
-        general_ledger::install(link.conn()).await?;
-    } else if link.is_postgres() {
+    clear(&mut database.link()).await
+}
+
+/// Empty tables, created when there are none.
+pub async fn clear(link: &mut Link<'_>) -> Result<(), Failure> {
+    if !link.is_postgres() {
+        wipe_file(link).await?;
+    }
+    if !general_ledger::install(link.conn()).await? {
         link.execute(format!(
             "SET session_replication_role = 'replica'; TRUNCATE {TABLES} RESTART IDENTITY; SET session_replication_role = 'origin'"
         ))
         .await?;
-    } else {
-        wipe_file(&mut link).await?;
-        general_ledger::install(link.conn()).await?;
     }
     Ok(())
 }
@@ -83,21 +80,19 @@ pub async fn load(link: &mut Link<'_>, rows: &Value) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Runs a whole scenario on an empty database: `{"name", "results", "tables"}`. One with `rows` and a `state` goes on in
-/// books another program wrote.
-pub async fn run(database: &mut Database, name: &str, scenario: &Value) -> Result<Value, Failure> {
-    reset(database, name).await?;
-    let mut link = database.link();
-    load(&mut link, &scenario["rows"]).await?;
+/// Runs a scenario in empty books: `{"name", "results", "tables"}`. One with `rows` and a `state` goes on in books another
+/// program wrote.
+pub async fn run(link: &mut Link<'_>, scenario: &Value) -> Result<Value, Failure> {
+    load(link, &scenario["rows"]).await?;
     let mut runner = Runner::new();
     if !scenario["state"].is_null() {
-        runner.resume(&mut link, &scenario["state"]).await?;
+        runner.resume(link, &scenario["state"]).await?;
     }
     runner.configure(&scenario["config"]);
     let mut results = Vec::new();
     for op in scenario["ops"].as_array().into_iter().flatten() {
-        results.push(runner.run(&mut link, op).await?);
+        results.push(runner.run(link, op).await?);
     }
-    let tables = dump::tables(&mut link, &mut runner.names).await?;
+    let tables = dump::tables(link, &mut runner.names).await?;
     Ok(json!({"name": scenario["name"], "results": results, "tables": tables}))
 }

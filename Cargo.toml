@@ -9,7 +9,7 @@ repository = "https://github.com/jd1378/general-ledger"
 keywords = ["accounting", "ledger", "double-entry", "bookkeeping", "finance"]
 categories = ["finance", "database"]
 # Tools and fixtures for the comparison with the PHP package.
-exclude = ["/.github", "/PORTING.md", "/compat", "/tests/fixtures", "/tests/schema.rs"]
+exclude = ["/.github", "/PORTING.md", "/compat", "/tests/compat.rs", "/tests/fixtures", "/tests/schema.rs"]
 
 [features]
 default = ["postgres", "sqlite"]
