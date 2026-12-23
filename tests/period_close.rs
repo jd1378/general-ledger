@@ -187,6 +187,23 @@ db_tests! {
         assert_eq!("2026-02", ctx.hard_close("2026-02").await.unwrap().key);
     }
 
+    async fn no_period_past_a_year_end_closes_before_that_year_is_closed(mut ctx: Ctx) {
+        ctx.start_books_on("2025-12-01").await;
+        ctx.accounting.config_mut().sequential_close = false;
+        ctx.post(&sale("S1", 100, "2025-12-10")).await.unwrap();
+
+        // Closing January would leave 2025's closing date behind a hard close for good.
+        let message = "Post the year-end close of fiscal year 2025 before hard-closing 2026-01";
+        assert_refused!(ctx.hard_close("2026-01").await, PeriodNotClosable, message);
+
+        let close = ctx.accounting.post_year_end_close(&mut ctx.db, &ctx.ledger, "2025", "3900", None).await;
+        assert!(close.unwrap().unwrap().was_recently_created);
+        ctx.hard_close("2026-01").await.unwrap();
+        ctx.hard_close("2025-12").await.unwrap();
+        assert_eq!((100, 0), (ctx.bal("3900").await, ctx.bal("4000").await));
+        assert_eq!(Vec::<String>::new(), ctx.breaches().await);
+    }
+
     /// The crate reads no timezone but the ledger's. What could still shift a stored time is the timezone of the
     /// database session, so that one is Tokyo's.
     async fn recorded_times_are_utc_instants_whatever_the_app_timezone(mut ctx: Ctx) {
