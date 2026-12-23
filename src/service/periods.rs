@@ -37,7 +37,7 @@ pub(crate) fn assert_storable_year(calendar: &dyn PeriodCalendar, fiscal_year: &
 }
 
 /// The day before an exclusive end.
-fn last_day(end: Date) -> Result<Date> {
+pub(super) fn last_day(end: Date) -> Result<Date> {
     end.yesterday().map_err(|_| Error::InvalidArgument(format!("Expected a Y-m-d date (got {end}).")))
 }
 

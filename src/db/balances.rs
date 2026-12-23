@@ -115,6 +115,11 @@ pub(crate) async fn sums(conn: &mut Conn<'_>, scope: &Scope<'_>, per: Per) -> Re
     Ok(totals)
 }
 
+/// As [`sums`], from every row and no certificate.
+pub(crate) async fn scan(conn: &mut Conn<'_>, scope: &Scope<'_>, per: Per) -> Result<BTreeMap<String, Totals>> {
+    rolled_forward(conn, scope, per, None).await
+}
+
 /// The totals of the closed periods (which end by the cutoff) plus the rows dated from the cutoff on, or every row
 /// without closed periods.
 async fn rolled_forward(

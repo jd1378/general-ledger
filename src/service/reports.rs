@@ -346,7 +346,7 @@ async fn base_balance(
     account.natural(sum.base)
 }
 
-fn natural(account: &Account, currency: String, sum: Totals) -> Result<Balance> {
+pub(super) fn natural(account: &Account, currency: String, sum: Totals) -> Result<Balance> {
     Ok(Balance { currency, amount: account.natural(sum.units)?, base_amount: account.natural(sum.base)? })
 }
 

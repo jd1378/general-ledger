@@ -3,14 +3,17 @@
 pub(crate) mod accounting;
 mod accounts;
 mod currencies;
+mod holds;
 pub(crate) mod invariants;
 mod ledgers;
+mod period_end;
 mod periods;
 mod poster;
 mod reports;
 mod sequences;
 
 pub use accounts::{AccountChange, ChartAccount};
+pub use holds::Holds;
 pub use invariants::{CheckFuture, Invariant};
 pub use ledgers::{LedgerChange, NewLedger};
 pub use reports::{Statement, StatementOptions};

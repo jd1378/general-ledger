@@ -9,6 +9,7 @@ pub(crate) mod checks;
 pub(crate) mod currencies;
 pub(crate) mod entries;
 pub(crate) mod ledgers;
+pub(crate) mod period_end;
 pub(crate) mod periods;
 pub(crate) mod reports;
 pub(crate) mod schema;

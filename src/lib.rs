@@ -33,6 +33,7 @@ pub use domain::breach::{Breach, InvariantReport, Severity};
 pub use domain::calendar::{JalaliMonthlyCalendar, MonthlyCalendar, PeriodCalendar};
 pub use domain::draft::{AccountRef, EntryDraft, Line};
 pub use domain::entry::{Entry, EntryPreview, Transfer};
+pub use domain::hold::{HoldStatus, NewHold};
 pub use domain::ledger::{Currency, Ledger};
 pub use domain::pairer::{PairedTransfer, ResolvedLine, TransferKind};
 pub use domain::period::{Period, PeriodStatus};
@@ -41,6 +42,6 @@ pub use domain::report::{Balance, IncomeStatement, StatementLine, TrialBalance, 
 pub use error::{Error, InsufficientBalance, Result};
 pub use service::accounting::Accounting;
 pub use service::{
-    AccountChange, ChartAccount, CheckFuture, Invariant, LedgerChange, NewLedger, Statement, StatementOptions,
+    AccountChange, ChartAccount, CheckFuture, Holds, Invariant, LedgerChange, NewLedger, Statement, StatementOptions,
     format_number,
 };

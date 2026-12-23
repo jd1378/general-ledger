@@ -99,6 +99,13 @@ pub(crate) async fn all(conn: &mut Conn<'_>, ledger_id: &str) -> Result<Vec<Acco
     conn.fetch_all(sql, &[Val::Id(ledger_id)]).await?.iter().map(read).collect()
 }
 
+/// These accounts, by id.
+pub(crate) async fn by_id(conn: &mut Conn<'_>, ids: &[String]) -> Result<BTreeMap<String, Account>> {
+    let sql = format!("select {COLUMNS} from accounting_accounts where {}", conn.any("id", 1));
+    let rows = conn.fetch_all(sql, &[Val::Ids(ids)]).await?;
+    rows.iter().map(|row| read(row).map(|account| (account.id.clone(), account))).collect()
+}
+
 /// The codes of these accounts, by id.
 pub(crate) async fn codes(conn: &mut Conn<'_>, ids: &[String]) -> Result<BTreeMap<String, String>> {
     let sql = format!("select id, code from accounting_accounts where {}", conn.any("id", 1));
