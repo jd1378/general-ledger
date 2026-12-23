@@ -7,7 +7,8 @@ mod common;
 use common::{Ctx, assert_refused, day, db_tests, draft};
 use futures_util::TryStreamExt as _;
 use general_ledger::{
-    AccountType, Balance, ChartAccount, EntryDraft, Line, PartyRule, Reference, Result, StatementOptions,
+    Account, AccountChange, AccountType, Balance, ChartAccount, Entry, EntryDraft, Line, PartyRule, Reference, Result,
+    StatementOptions,
 };
 
 /// What PHP sets up for every test of the file.
@@ -66,7 +67,20 @@ async fn balance(
     ctx.accounting.balance(&mut ctx.db, &account, as_of.map(day), party, currency).await.unwrap()
 }
 
-/// Sells 100 USDT carried at 10,000 for 11,000.
+async fn revalue(
+    ctx: &mut Ctx,
+    date: &str,
+    rate: impl FnMut(&Account, &str, i64) -> Result<i64>,
+) -> Result<Option<Entry>> {
+    ctx.accounting.revalue(&mut ctx.db, &ctx.ledger, day(date), rate, None).await
+}
+
+/// The rate: `cents` for 1 USDT.
+fn at(cents: i64) -> impl FnMut(&Account, &str, i64) -> Result<i64> {
+    move |_, _, units| Ok(units * cents / 1_000_000)
+}
+
+/// Sells 100 USDT, booked out of `wallet` at `carried`, for 11,000.
 fn sell(id: &str, wallet: &str, carried: i64) -> Result<EntryDraft> {
     draft("sell", id, "convert", "2026-03-12", "Sell USDT")
         .decrease(usdt(wallet, 100_000_000, carried))?
@@ -496,6 +510,252 @@ db_tests! {
         }
         assert_eq!(3, ctx.bal("7900").await);
         assert_eq!(Vec::<String>::new(), ctx.breaches().await);
+    }
+
+    async fn revaluation_and_a_later_sale_book_the_exchange_result(mut ctx: Ctx) {
+        seed_wallets(&mut ctx).await;
+        ctx.post(&buy_usdt("1", 100_000_000, 10_000, "2026-03-10")).await.unwrap();
+
+        let run = revalue(&mut ctx, "2026-03-14", at(110)).await.unwrap().unwrap();
+        assert_eq!((11_000, 1_000), (ctx.bal("1150").await, ctx.bal("7900").await));
+        let again = revalue(&mut ctx, "2026-03-14", at(110)).await.unwrap().unwrap();
+        assert_eq!((&run.id, true, false), (&again.id, run.was_recently_created, again.was_recently_created));
+
+        let sale = draft("swap", "2", "convert", "2026-03-15", "Sell USDT")
+            .increase(("1100", 11_000))
+            .and_then(|d| d.decrease(usdt("1150", 100_000_000, 11_000)));
+        ctx.post(&sale.unwrap()).await.unwrap();
+
+        let wallet = balance(&mut ctx, "1150", None, None, None).await;
+        assert_eq!((0, 0), (wallet.amount, wallet.base_amount));
+        assert_eq!(1_000, ctx.bal("7900").await);
+        assert_eq!(0, ctx.units("7900", "USDT").await);
+        assert!(ctx.accounting.trial_balance(&mut ctx.db, &ctx.ledger, None).await.unwrap().is_balanced().unwrap());
+        assert_eq!(Vec::<String>::new(), ctx.breaches().await);
+    }
+
+    async fn revaluation_works_per_party(mut ctx: Ctx) {
+        seed_wallets(&mut ctx).await;
+        ctx.post(&deposit("1", 50_000_000, 5_000, "2026-03-10")).await.unwrap();
+
+        revalue(&mut ctx, "2026-03-14", at(90)).await.unwrap();
+
+        assert_eq!(4_500, ctx.bal_of("2150", &user()).await);
+        assert_eq!((4_500, 0), (ctx.bal("1150").await, ctx.bal("7900").await));
+        assert_eq!(Vec::<String>::new(), ctx.breaches().await);
+    }
+
+    async fn a_reversed_revaluation_can_be_redone_at_another_rate(mut ctx: Ctx) {
+        seed_wallets(&mut ctx).await;
+        ctx.post(&buy_usdt("1", 100_000_000, 10_000, "2026-03-10")).await.unwrap();
+
+        let first = revalue(&mut ctx, "2026-03-14", at(110)).await.unwrap().unwrap();
+        ctx.reverse(&first, "wrong rate").await.unwrap();
+        assert_eq!((10_000, 0), (ctx.bal("1150").await, ctx.bal("7900").await));
+
+        let second = revalue(&mut ctx, "2026-03-14", at(105)).await.unwrap().unwrap();
+
+        assert_ne!(first.id, second.id);
+        assert_eq!("revaluation:2", second.purpose);
+        assert_eq!((10_500, 500), (ctx.bal("1150").await, ctx.bal("7900").await));
+        assert_eq!(100_000_000, ctx.units("1150", "USDT").await);
+        assert_eq!(Vec::<String>::new(), ctx.breaches().await);
+    }
+
+    async fn the_year_end_close_moves_value_and_leaves_foreign_units(mut ctx: Ctx) {
+        seed_wallets(&mut ctx).await;
+        ctx.freeze_at("2027-01-10 10:00:00");
+        let invoice = draft("inv", "1", "issue", "2026-06-10", "USDT invoice")
+            .increase(usdt("1250", 100_000_000, 10_000).party(&user()))
+            .and_then(|d| d.increase(usdt("4000", 100_000_000, 10_000)));
+        ctx.post(&invoice.unwrap()).await.unwrap();
+
+        let close = ctx.accounting.post_year_end_close(&mut ctx.db, &ctx.ledger, "2026", "3900", None).await;
+        let close = close.unwrap().unwrap();
+
+        // Profit and loss is measured in the base currency: its value moves to retained earnings, while the USDT units
+        // stay on the revenue account (the closing rows move the base amount only).
+        let sales = balance(&mut ctx, "4000", None, None, Some("USDT")).await;
+        let retained = balance(&mut ctx, "3900", None, None, Some("USDT")).await;
+        assert_eq!((100_000_000, 0), (sales.amount, sales.base_amount));
+        assert_eq!((0, 10_000), (retained.amount, retained.base_amount));
+        assert_eq!((0, 10_000), (ctx.bal("4000").await, ctx.bal("3900").await));
+        let transfers = ctx.transfers(&close).await;
+        assert!(!transfers.is_empty() && transfers.iter().all(|t| t.kind.as_str() == "closing"));
+        let (from, to) = (day("2026-01-01"), day("2026-12-31"));
+        let income = ctx.accounting.income_statement(&mut ctx.db, &ctx.ledger, from, to).await.unwrap();
+        assert_eq!(10_000, income.net_income().unwrap());
+        assert!(ctx.accounting.trial_balance(&mut ctx.db, &ctx.ledger, None).await.unwrap().is_balanced().unwrap());
+        assert_eq!(Vec::<String>::new(), ctx.breaches().await);
+    }
+
+    async fn a_revaluation_cannot_be_backdated_before_a_later_one(mut ctx: Ctx) {
+        seed_wallets(&mut ctx).await;
+        ctx.post(&buy_usdt("1", 100_000_000, 10_000, "2026-03-01")).await.unwrap();
+        revalue(&mut ctx, "2026-03-14", at(110)).await.unwrap();
+
+        let message = "A revaluation dated 2026-03-14 exists";
+        assert_refused!(revalue(&mut ctx, "2026-03-10", at(105)).await, InvalidEntry, message);
+    }
+
+    async fn revaluation_uses_a_usable_exchange_account(mut ctx: Ctx) {
+        seed_wallets(&mut ctx).await;
+        ctx.post(&buy_usdt("1", 100_000_000, 10_000, "2026-03-10")).await.unwrap();
+
+        ctx.change_account("7900", AccountChange::new().archived(true)).await.unwrap();
+        assert_refused!(revalue(&mut ctx, "2026-03-14", at(110)).await, InvalidEntry, "Exchange account");
+    }
+
+    async fn revaluation_dates_are_capped_like_postings(mut ctx: Ctx) {
+        seed_wallets(&mut ctx).await;
+        ctx.post(&buy_usdt("1", 100_000_000, 10_000, "2026-03-10")).await.unwrap();
+
+        assert_refused!(revalue(&mut ctx, "2030-01-01", at(110)).await, InvalidEntry);
+    }
+
+    async fn a_reversed_revaluation_no_longer_blocks_earlier_dates(mut ctx: Ctx) {
+        seed_wallets(&mut ctx).await;
+        ctx.post(&buy_usdt("1", 100_000_000, 10_000, "2026-03-10")).await.unwrap();
+        let later = revalue(&mut ctx, "2026-03-14", at(110)).await.unwrap().unwrap();
+        ctx.reverse(&later, "wrong rate").await.unwrap();
+
+        // Back at cost: an unchanged run posts nothing and returns no reversed entry.
+        assert_eq!(None, revalue(&mut ctx, "2026-03-14", at(100)).await.unwrap().map(|run| run.id));
+        let earlier = revalue(&mut ctx, "2026-03-12", at(105)).await.unwrap().unwrap();
+
+        assert_eq!(10_500, ctx.bal("1150").await);
+        assert_eq!(day("2026-03-12"), earlier.entry_date);
+    }
+
+    async fn revaluation_totals_past_64_bits_are_refused(mut ctx: Ctx) {
+        seed_wallets(&mut ctx).await;
+        ctx.post(&deposit("1", 100_000_000, 10_000, "2026-03-10")).await.unwrap();
+        let others = draft("dep", "2", "deposit", "2026-03-10", "Deposit")
+            .increase(usdt("1150", 100_000_000, 10_000))
+            .and_then(|d| d.increase(usdt("2150", 100_000_000, 10_000).party(&Reference::new("customer", 2))));
+        ctx.post(&others.unwrap()).await.unwrap();
+
+        // Two user balances each re-measured to -6e18: their exchange total passes 64 bits.
+        let huge = |_: &Account, _: &str, units: i64| Ok(if units < 0 { -6_000_000_000_000_000_000 } else { 20_000 });
+        assert_refused!(revalue(&mut ctx, "2026-03-14", huge).await, InvalidEntry, "overflow");
+    }
+
+    async fn a_redo_after_reversing_a_revaluation_in_a_soft_closed_month(mut ctx: Ctx) {
+        seed_wallets(&mut ctx).await;
+        ctx.start_books_on("2026-03-01").await;
+        ctx.freeze_at("2026-04-10 10:00:00");
+        ctx.post(&buy_usdt("1", 100_000_000, 10_000, "2026-03-01")).await.unwrap();
+        ctx.soft_close("2026-03").await.unwrap();
+
+        let first = revalue(&mut ctx, "2026-03-14", at(110)).await.unwrap().unwrap();
+        // An adjusting original: its mirror still fits its soft-closed date.
+        let reversal = ctx.reverse(&first, "wrong run").await.unwrap();
+        assert_eq!(day("2026-03-14"), reversal.entry_date);
+        assert_eq!(10_000, ctx.bal("1150").await);
+
+        let redo = revalue(&mut ctx, "2026-03-14", at(110)).await.unwrap().unwrap();
+        assert_eq!("revaluation:2", redo.purpose);
+        assert_eq!((11_000, 11_000), (ctx.bal("1150").await, ctx.bal_at("1150", "2026-03-14").await));
+        assert_eq!(Vec::<String>::new(), ctx.breaches().await);
+    }
+
+    async fn an_earlier_revaluation_is_not_reversed_under_a_later_one(mut ctx: Ctx) {
+        seed_wallets(&mut ctx).await;
+        ctx.post(&buy_usdt("1", 100_000_000, 10_000, "2026-03-01")).await.unwrap();
+        let first = revalue(&mut ctx, "2026-03-10", at(110)).await.unwrap().unwrap();
+        let later = revalue(&mut ctx, "2026-03-14", at(105)).await.unwrap().unwrap();
+
+        assert_refused!(ctx.reverse(&first, "rate error").await, CannotReverse);
+        assert_eq!(10_500, ctx.bal("1150").await);
+
+        // Latest first, then the earlier one.
+        ctx.reverse(&later, "rate error").await.unwrap();
+        ctx.reverse(&first, "rate error").await.unwrap();
+        assert_eq!(10_000, ctx.bal("1150").await);
+    }
+
+    async fn retrying_a_revaluation_reversal_under_a_later_run_returns_the_reversal(mut ctx: Ctx) {
+        seed_wallets(&mut ctx).await;
+        ctx.post(&buy_usdt("1", 100_000_000, 10_000, "2026-03-01")).await.unwrap();
+        let first = revalue(&mut ctx, "2026-03-10", at(110)).await.unwrap().unwrap();
+        let reversal = ctx.reverse(&first, "rate error").await.unwrap();
+        // The reversed run no longer stands, so a later run is allowed...
+        revalue(&mut ctx, "2026-03-14", at(105)).await.unwrap();
+
+        // ...and a retry of the committed reversal is a replay, not a refusal.
+        assert_eq!(reversal.id, ctx.reverse(&first, "rate error").await.unwrap().id);
+        assert_eq!(10_500, ctx.bal("1150").await);
+    }
+
+    async fn a_revaluation_is_not_dated_before_a_later_reversal_of_an_earlier_one(mut ctx: Ctx) {
+        seed_wallets(&mut ctx).await;
+        ctx.post(&buy_usdt("1", 100_000_000, 10_000, "2026-01-10")).await.unwrap();
+        let first = revalue(&mut ctx, "2026-01-31", at(105)).await.unwrap().unwrap();
+        ctx.hard_close("2026-01").await.unwrap();
+        assert_eq!(day("2026-03-15"), ctx.reverse(&first, "wrong rate").await.unwrap().entry_date);
+
+        // Measured against 10,500 on 02-28, then the reversal would take 500 off again on 03-15.
+        assert_refused!(
+            revalue(&mut ctx, "2026-02-28", at(103)).await,
+            InvalidEntry,
+            "A reversal of an earlier revaluation is dated 2026-03-15"
+        );
+
+        revalue(&mut ctx, "2026-03-15", at(103)).await.unwrap();
+        assert_eq!((10_300, 300), (ctx.bal("1150").await, ctx.bal("7900").await));
+    }
+
+    async fn a_later_revaluation_reversed_on_a_later_date_still_blocks_an_earlier_run(mut ctx: Ctx) {
+        seed_wallets(&mut ctx).await;
+        ctx.post(&buy_usdt("1", 100_000_000, 10_000, "2026-03-01")).await.unwrap();
+        let later = revalue(&mut ctx, "2026-03-12", at(120)).await.unwrap().unwrap();
+        // Auto-reversed the next day: it stands on 03-12.
+        ctx.reverse_on(&later, "auto-reverse", "2026-03-13").await.unwrap();
+
+        let message = "A revaluation dated 2026-03-12 exists";
+        assert_refused!(revalue(&mut ctx, "2026-03-10", at(110)).await, InvalidEntry, message);
+        assert_eq!(12_000, ctx.bal_at("1150", "2026-03-12").await);
+        assert_eq!(10_000, ctx.bal_at("1150", "2026-03-13").await);
+    }
+
+    async fn an_earlier_revaluation_is_not_reversed_into_the_days_a_reversed_later_one_stood(mut ctx: Ctx) {
+        seed_wallets(&mut ctx).await;
+        ctx.post(&buy_usdt("1", 100_000_000, 10_000, "2026-03-01")).await.unwrap();
+        let first = revalue(&mut ctx, "2026-03-05", at(110)).await.unwrap().unwrap();
+        let later = revalue(&mut ctx, "2026-03-12", at(120)).await.unwrap().unwrap();
+        ctx.reverse_on(&later, "auto-reverse", "2026-03-13").await.unwrap();
+
+        // Dated 03-05, it would leave 11,000 on 03-12 instead of the closing-rate 12,000.
+        assert_refused!(ctx.reverse(&first, "rate error").await, CannotReverse);
+
+        // From the later one's reversal on, nothing stands on top of it.
+        ctx.reverse_on(&first, "rate error", "2026-03-13").await.unwrap();
+        assert_eq!(12_000, ctx.bal_at("1150", "2026-03-12").await);
+        assert_eq!(10_000, ctx.bal_at("1150", "2026-03-13").await);
+    }
+
+    async fn a_revaluation_is_not_dated_after_today(mut ctx: Ctx) {
+        seed_wallets(&mut ctx).await;
+        ctx.post(&deposit("1", 100_000_000, 10_000, "2026-03-10")).await.unwrap();
+        // A rate of a later date is not known, and a posting before that date would leave the run's value behind.
+        assert_refused!(revalue(&mut ctx, "2026-03-31", at(105)).await, InvalidEntry, "on or before today");
+        assert!(revalue(&mut ctx, "2026-03-15", at(105)).await.unwrap().is_some());
+    }
+
+    async fn a_revaluation_target_keeps_the_sign_of_its_units(mut ctx: Ctx) {
+        seed_wallets(&mut ctx).await;
+        ctx.post(&deposit("1", 100_000_000, 10_000, "2026-03-10")).await.unwrap();
+        // A magnitude for the user balance (debit-positive -100 USDT) would book about twice the liability as a gain.
+        let magnitude = |_: &Account, _: &str, units: i64| Ok(units.abs() * 105 / 1_000_000);
+        assert_refused!(revalue(&mut ctx, "2026-03-14", magnitude).await, InvalidEntry, "debit-positive");
+        assert_eq!(1, ctx.entry_count().await);
+
+        // A balance with no units is worth nothing (one left empty in both units and base is not even asked).
+        let withdrawal = draft("wd", "1", "withdraw", "2026-03-11", "Withdrawal")
+            .decrease(usdt("1150", 100_000_000, 9_000))
+            .and_then(|d| d.decrease(usdt("2150", 100_000_000, 9_000).party(&user())));
+        ctx.post(&withdrawal.unwrap()).await.unwrap();
+        assert_refused!(revalue(&mut ctx, "2026-03-14", |_, _, _| Ok(1)).await, InvalidEntry, "0 for no units");
     }
 }
 
