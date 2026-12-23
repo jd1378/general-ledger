@@ -1,10 +1,10 @@
 //! Books that something damaged around the crate. PostgreSQL refuses most of it, so its guards are switched off here:
-//! whoever owns the tables can do that. The PHP package has no tests for these.
+//! whoever owns the tables can do that. The PHP package has tests for some of these, on SQLite.
 
 mod common;
 
-use common::{Ctx, assert_refused, day, db_tests, sale};
-use general_ledger::{AccountChange, Severity};
+use common::{Ctx, assert_refused, day, db_tests, draft, sale};
+use general_ledger::{Account, AccountChange, AccountType, ChartAccount, Line, Reference, Severity};
 
 /// Drops every CHECK constraint of the books.
 const NO_CHECKS: &str = "do $$ declare c record; begin
@@ -81,7 +81,7 @@ db_tests! {
         ctx.hard_close("2026-01").await.unwrap();
         damage(&mut ctx, "delete from accounting_periods where key = '2026-01'").await;
         assert_eq!(
-            vec!["integrity entries_within_their_period: entry belongs to a period that is gone"],
+            vec!["integrity entries_within_their_period: entry belongs to no period"],
             findings(&mut ctx).await
         );
     }
@@ -91,10 +91,20 @@ db_tests! {
         ctx.post(&sale("S1", 100, "2026-01-10")).await.unwrap();
         let gone = ctx.ledger.id.clone();
         damage(&mut ctx, &format!("delete from accounting_ledgers where id = '{gone}'")).await;
-        let report = ctx.accounting.verify(&mut ctx.db, None).await.unwrap();
-        assert_eq!(1, report.breaches.len(), "{report:?}");
-        assert_eq!(("ledger_exists", ctx.ledger.id.as_str()), (report.breaches[0].invariant.as_str(), report.breaches[0].ledger_id.as_str()));
-        assert_eq!(1, report.exit_code());
+        for left in ["accounts and periods", "periods"] {
+            if left == "periods" {
+                damage(&mut ctx, &format!("delete from accounting_accounts where ledger_id = '{gone}'")).await;
+            }
+            let report = ctx.accounting.verify(&mut ctx.db, None).await.unwrap();
+            assert_eq!(1, report.breaches.len(), "{left}: {report:?}");
+            let breach = &report.breaches[0];
+            assert_eq!(("ledger_exists", &gone), (breach.invariant.as_str(), &breach.ledger_id));
+            assert_eq!(
+                format!("accounts or periods of ledger {gone} remain, but the ledger does not exist; they were not checked"),
+                breach.message
+            );
+            assert_eq!(1, report.exit_code());
+        }
         assert!(ctx.accounting.verify(&mut ctx.db, Some(&[&other.id])).await.unwrap().ok());
     }
 
@@ -108,12 +118,80 @@ db_tests! {
         ctx.post(&sale("S1", 100, "2026-01-10")).await.unwrap();
         ctx.freeze_at("2027-01-05 10:00:00");
         ctx.close_year("2026", "3900").await.unwrap().unwrap();
+        ctx.post(&sale("S2", 5, "2026-12-31")).await.unwrap();
+        ctx.close_year("2026", "3900").await.unwrap().unwrap(); // the second run
         assert_eq!([""; 0], findings(&mut ctx).await[..]);
-        let found = "integrity entries_well_formed: entry is no year-end close but has the document type of one";
-        for change in ["source_type = 'accounting_fiscal_year'", "purpose = 'year_end_close', source_id = '2026'"] {
+
+        let found = "integrity entries_well_formed: entry is marked a year-end close but is not keyed and dated as one";
+        let id = ctx.ledger.id.clone();
+        // Each step comes closer to a real one, until nothing tells it apart. (PostgreSQL's guards take such a raw insert.)
+        for (change, expected) in [
+            ("source_type = 'accounting_fiscal_year'".to_owned(), vec![found]),
+            ("purpose = 'year_end_close:3', source_id = '2026'".into(), vec![found]),
+            (format!("source_id = '{id}:2026'"), vec![found]),
+            ("entry_date = '2026-12-31', period_id = (select id from accounting_periods where key = '2026-12')".into(), vec![found]),
+            ("is_adjustment = true, purpose = 'year_end_close:03'".into(), vec![found]),
+            (format!("purpose = 'year_end_close:3', source_id = '{id}:none'"), vec![found]),
+            (format!("source_id = '{id}:0000'"), vec![found]), // a year whose days the calendar cannot name
+            (format!("source_id = '{id}:2026'"), vec![]),
+        ] {
             damage(&mut ctx, &format!("update accounting_entries set {change} where description = 'Sale S1'")).await;
-            assert_eq!(vec![found], findings(&mut ctx).await, "{change}");
+            damage(&mut ctx, "update accounting_transfers set entry_date =
+                (select e.entry_date from accounting_entries e where e.id = entry_id)").await;
+            assert_eq!(expected, findings(&mut ctx).await, "{change}");
         }
+    }
+
+    async fn an_ordinary_entry_that_poses_as_a_revaluation_is_found(mut ctx: Ctx) {
+        let euros = ChartAccount::new("1160", "Euros", AccountType::Asset).fixed_currency("EUR").revaluable();
+        ctx.seed(&[ChartAccount::new("7000", "Exchange", AccountType::Revenue), euros]).await;
+        ctx.use_exchange_account(Some("7000")).await;
+        let bought = draft("t", "1", "p", "2026-01-10", "x").increase(Line::new("1160", 100).currency("EUR").base_amount(100));
+        ctx.post(&bought.unwrap().decrease(("1100", 100)).unwrap()).await.unwrap();
+        for worth in [110, 120] {
+            let rate = |_: &Account, _: &str, _: i64| Ok(worth);
+            ctx.accounting.revalue(&mut ctx.db, &ctx.ledger, day("2026-01-31"), rate, None).await.unwrap().unwrap();
+        }
+        ctx.post(&sale("S1", 100, "2026-01-10")).await.unwrap();
+        assert_eq!([""; 0], findings(&mut ctx).await[..]);
+
+        let found = "integrity entries_well_formed: entry is marked a revaluation but is not keyed and dated as one";
+        let id = ctx.ledger.id.clone();
+        for (change, expected) in [
+            ("source_type = 'accounting_revaluation'".to_owned(), vec![found]),
+            (format!("purpose = 'revaluation', source_id = '{id}:2026-01-11'"), vec![found]),
+            (format!("source_id = '{id}:2026-01-10'"), vec![]),
+        ] {
+            damage(&mut ctx, &format!("update accounting_entries set {change} where description = 'Sale S1'")).await;
+            assert_eq!(expected, findings(&mut ctx).await, "{change}");
+        }
+    }
+
+    /// The list is cut, not the books read whole: every entry of a ledger may have been changed.
+    async fn many_false_year_end_closes_are_a_list_that_says_it_was_cut(mut ctx: Ctx) {
+        for i in 0..1_002 {
+            ctx.post(&sale(&i.to_string(), 1, "2026-01-10")).await.unwrap();
+        }
+        damage(&mut ctx, "update accounting_entries set source_type = 'accounting_fiscal_year'").await;
+        let found = findings(&mut ctx).await;
+        assert_eq!(1_001, found.len());
+        assert_eq!(
+            "integrity entries_well_formed: more than 1000 system entries keyed otherwise; only the first 1000 are listed",
+            found[1_000]
+        );
+    }
+
+    /// Written past post(), which refuses such a type: a report shows the rows there are, before and after a close.
+    async fn the_rows_of_a_party_type_with_a_colon_are_read_as_they_are(mut ctx: Ctx) {
+        let invoice = draft("inv", "1", "issue", "2026-01-10", "Invoice")
+            .increase(Line::new("1200", 100).party(&Reference::new("customer", 7)))
+            .and_then(|d| d.increase(("4000", 100)));
+        ctx.post(&invoice.unwrap()).await.unwrap();
+        damage(&mut ctx, "update accounting_transfers set debit_party_type = 'customer:eu'").await;
+        let odd = Reference::new("customer:eu", 7);
+        assert_eq!(100, ctx.bal_of("1200", &odd).await);
+        ctx.hard_close("2026-01").await.unwrap();
+        assert_eq!(100, ctx.bal_of("1200", &odd).await);
     }
 
     async fn a_damaged_timezone_does_not_hide_a_changed_period(mut ctx: Ctx) {
@@ -138,12 +216,9 @@ db_tests! {
         let close = "status = 'closed', closed_at = '2026-03-15 10:00:00', entry_count = 0";
         ctx.db.exec(format!("update accounting_periods set {close}, checksum = '{empty}' where key = '2099-12'")).await;
         assert_refused!(ctx.post(&sale("S2", 100, "2026-03-10")).await, PeriodClosed, "inside a closed period");
-        let found = "attention closed_periods_unchanged: period 2099-12 is closed for good but has not ended; nothing can be posted up to its end";
+        let found = "integrity closed_periods_unchanged: period 2099-12 was hard-closed before it ended (2100-01-01), \
+                     which allow_early_close is off for; postings up to its end are refused";
         assert_eq!(vec![found], findings(&mut ctx).await);
-        // Where periods may be closed early, that is no finding, and neither is it once the period has ended.
-        ctx.accounting.config_mut().allow_early_close = true;
-        assert_eq!([""; 0], findings(&mut ctx).await[..]);
-        ctx.accounting.config_mut().allow_early_close = false;
         ctx.freeze_at("2100-01-01 10:00:00");
         assert_eq!([""; 0], findings(&mut ctx).await[..]);
     }

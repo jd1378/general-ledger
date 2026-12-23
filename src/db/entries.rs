@@ -208,7 +208,8 @@ pub(crate) async fn revaluations_after(
     conn.fetch_all(sql, &args).await?.iter().map(|row| Ok((read(row)?, row.opt_date("reversed_on")?))).collect()
 }
 
-/// The date of the first reversal dated after `day` that undoes a revaluation dated on or before it.
+/// The date of the last reversal dated after `day` that undoes a revaluation dated on or before it: a run dated before any
+/// of them is refused.
 pub(crate) async fn revaluation_reversed_after(
     conn: &mut Conn<'_>,
     ledger_id: &str,
@@ -218,7 +219,7 @@ pub(crate) async fn revaluation_reversed_after(
         .fetch_optional(
             "select r.entry_date from accounting_entries r join accounting_entries e on e.id = r.reverses_entry_id \
              where r.ledger_id = $1 and r.entry_date > $2 and e.source_type = $3 and e.entry_date <= $2 \
-             order by r.entry_date limit 1",
+             order by r.entry_date desc limit 1",
             &[Val::Id(ledger_id), Val::Date(day), Val::Text(REVALUATION_SOURCE)],
         )
         .await?;

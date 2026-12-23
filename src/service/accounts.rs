@@ -342,6 +342,9 @@ impl Accounting {
             let account = match accounts::rules_by_code(conn, &ledger.id, &row.code, Lock::None).await? {
                 Some(account) => account,
                 None => {
+                    // Not of a row whose account is there: that one keeps its name.
+                    text::assert_not_blank(&row.code, "An account code")?;
+                    text::assert_not_blank(&row.name, "An account name")?;
                     let new = Account {
                         id: IDS.next()?,
                         ledger_id: ledger.id.clone(),
@@ -418,6 +421,7 @@ impl Accounting {
         let wanted = change.apply(&stored, now);
         if wanted.name != stored.name {
             text::assert_storable(&wanted.name, "An account name", Some(255))?;
+            text::assert_not_blank(&wanted.name, "An account name")?;
         }
         if wanted.parent_id != stored.parent_id {
             assert_valid_parent(conn, &wanted, true).await?;

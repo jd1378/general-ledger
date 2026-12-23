@@ -421,6 +421,31 @@ db_tests! {
         assert_eq!(4, report.exit_code());
     }
 
+    async fn a_period_hard_closed_before_it_ended_is_reported(mut ctx: Ctx) {
+        ctx.accounting.config_mut().allow_early_close = true;
+        for key in ["2026-01", "2026-02", "2026-03", "2026-04"] {
+            ctx.hard_close(key).await.unwrap(); // today is 2026-03-15
+        }
+        async fn found(ctx: &mut Ctx) -> Vec<(String, Severity)> {
+            let report = verify(ctx).await;
+            let early = report.breaches.iter().filter(|b| b.invariant == "closed_periods_unchanged");
+            early.map(|b| (b.context["period"].as_str().unwrap().into(), b.severity)).collect()
+        }
+
+        // Allowed early, but not before the period began: postings up to its end are refused.
+        assert_eq!(vec![("2026-04".into(), Severity::Attention)], found(&mut ctx).await);
+        // A close the crate would have refused (e.g. a raw write).
+        ctx.accounting.config_mut().allow_early_close = false;
+        let both = vec![("2026-03".to_owned(), Severity::Integrity), ("2026-04".into(), Severity::Integrity)];
+        assert_eq!(both, found(&mut ctx).await);
+
+        // One day of grace, for a host whose clock is behind the one that closed the period.
+        ctx.freeze_at("2026-04-29 23:59:59");
+        assert_eq!(both[1..], found(&mut ctx).await);
+        ctx.freeze_at("2026-04-30 00:00:00");
+        assert_eq!(both[..0], found(&mut ctx).await);
+    }
+
     async fn a_balance_close_to_the_64_bit_limit_is_reported_before_it_is_unreadable(mut ctx: Ctx) {
         let deposit = |id: &str| {
             let line = |code: &str| Line::new(code, 3_000_000_000_000_000_000).currency("USDT").base_amount(100);

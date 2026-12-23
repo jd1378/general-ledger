@@ -4,36 +4,30 @@ Every test function of the PHP package, and the Rust test that asserts the same.
 
 Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 
+The PHP package here is 1.0.0 with the changes its changelog lists under "Unreleased". Version 1.0.0 itself differs in more: those changes took over most of what this port did otherwise.
+
 ## Deliberate differences
 
-- **A sum past 64 bits is an error on both databases** (`Error::Overflow`). On SQLite, PHP's `fetchAll()` raises nothing when the sum of a later row overflows: it returns the rows before it. The PHP package then answers with part of a report (a trial balance of one account with `balanced: false`, seen with PHP 8.4.28 and SQLite 3.46.1), and a check of `verify()` that stopped this way counts as passed. PHP's revaluation and year-end close post from the same partial rows; this crate refuses them. When the first row overflows, and on PostgreSQL, PHP throws too. Test: `a_sum_past_64_bits_is_an_error_not_a_partial_report`.
+- **A sum past 64 bits is an error on both databases** (`Error::Overflow`). On SQLite, PHP's `fetchAll()` raises nothing when the sum of a later row overflows: it returns the rows before it. The PHP package then answers with part of a report (a trial balance of one account with `balanced: false`, seen with PHP 8.4.28 and SQLite 3.46.1), and a check of `verify()` that stopped this way counts as passed. PHP's revaluation and year-end close post from the same partial rows; this crate refuses them. When the first row overflows, and on PostgreSQL, PHP throws too. The PHP package documents SQLite as a database for tests only; here it is one for real books. Test: `a_sum_past_64_bits_is_an_error_not_a_partial_report`.
 - `verify()` takes ledger ids. An id that does not exist is a finding (`unchecked`, exit code 3), where the PHP command refuses by itself. The built-in checks always run and cannot be registered a second time.
 - An account whose stored `parties` is not a rule the package knows is refused by `account()`, `accounts()` and everything that needs its rules. PHP reads such an account and only fails when it looks at the rule. Only a raw write can store one, and only on SQLite: PostgreSQL has a constraint for it. The trial balance and the income statement still show the account, and `verify()` reports it.
 - In the same way, an account of an unknown type and a period of an unknown status are refused by every call that reads them, also the trial balance once the account has a balance, and a posting into that period. PHP shows the one in its reports until it has a balance, fails with a `ValueError` then, and posts into the other. The same goes for a stored date or time that is none, or is past the year 9999: a call that reads the row fails, also when it does not need that column. These too take a raw write.
-- `verify()` finds what the PHP package passes over: entries whose period is gone, transfers moved to a ledger that does not exist, accounts whose ledger is gone, ordinary entries with the document type of a year-end close (unless they copy its document id and purpose too), and, unless `allow_early_close` is on, a hard close of a period that has not ended. A ledger whose row cannot be read is reported as unchecked, and the others are still checked. Tests: `tests/damage.rs`.
+- `verify()` finds transfers moved to another ledger, also one that does not exist: their entry lacks them. PHP counts the transfers of an entry whatever ledger they name. A ledger whose row cannot be read is reported as unchecked, and the others are still checked. Tests: `tests/damage.rs`.
 - A party, an actor or an owner with an empty type is refused, as one with an empty id is. PHP takes a model with an empty morph type there, which no real model has. Test: `a_party_or_actor_without_a_type_is_refused`.
 - As of 9999-12-31 on SQLite, balances use the certificates of closed periods, as they do on PostgreSQL. PHP compares that date with "10000-01-01" as text there and reads every row instead. The answers are the same unless the books were changed by hand.
-- A date before the Persian calendar is refused with "The Persian calendar starts on 0622-03-21", the first day both packages take. The PHP package's text says 0622-03-22. This changes the text that `a_date_before_the_persian_calendar_is_named_as_the_reason` looks for.
-- A series has no NUL byte, also the one that numbers entries (`Config::numbering_series`), and neither has a new name of a currency. PHP does not check these two; PostgreSQL then cuts the text there. Test: `a_nul_byte_is_refused_where_the_php_package_takes_it`.
 - Any other text with a NUL byte is refused on PostgreSQL before it reaches the server, which would fail the whole transaction. SQLite finds nothing under it. Test: `a_nul_byte_does_not_fail_the_callers_transaction`.
 - `update_ledger()` checks a new owner as `create_ledger()` does: it has a type and a key, neither too long nor with a NUL byte. PHP checks an owner only in `createLedger()`. A later one is stored as it is; on PostgreSQL a long one fails there, and one with a NUL byte is cut. Test: `a_new_owner_is_checked_as_the_first_one_is`.
 - The names of timezones are those of the tz database the application runs with, spelled exactly, with an area ("Europe/Berlin") or "UTC". PHP takes the names its own copy lists and leaves out some old aliases, which this crate takes.
 - `Holds::status()` refuses a document whose type or key has a NUL byte, as the other calls on a hold do. PHP does not check it there: on PostgreSQL its driver cuts the text at that byte, so the answer is about another document. Test: `a_nul_byte_is_refused_wherever_text_is_stored_or_looked_up`.
 - `meta` is an object, at most 127 levels deep. PHP also takes a list, and 512 levels. An entry PHP wrote with a deeper one cannot be read or reversed here. An account with one cannot be read or changed, but postings, holds, closes and reports go on. Test: `nothing_but_the_account_itself_depends_on_its_meta`. The crate stores its keys in alphabetical order, PHP in the order given. No fingerprint covers `meta`.
-- A report on a ledger that is not in the database (`trial_balance()`, `income_statement()`, `journal()`, the balances and the statement) is refused with `LedgerNotFound`. PHP answers with zeros, for a ledger that was purged. There a model knows its connection; here the connection comes with each call, so a ledger of one tenant can meet the database of another. The same calls read the account again, where PHP uses the sign of the model it is given. Tests: `tests/misuse.rs`.
-- The bounds a calendar gives for a period and for a fiscal year are checked against its keys. PHP trusts them: with a last day as the end, that day's entries count twice after a close, a walk over the periods does not end, and a year-end close leaves that day out for good. Tests: `a_calendar_with_wrong_bounds_is_refused_by_name`, `a_calendar_with_wrong_years_is_refused_by_name`.
-- The outcome of a hold is not dated before its placement, also when the clock of this host is behind. PHP dates it today. Test: `a_hold_does_not_end_before_it_was_placed`.
-- The fingerprint of an entry is made with the base currency the ledger has when the entry is written, also when the caller loaded the ledger before a change of it. PHP uses the caller's, and a retry with the ledger loaded again is then a conflict. Test: `a_ledger_loaded_before_a_change_of_its_base_currency_retries_the_same_entry`.
-- `delete_currency()` refuses to run on SQLite without foreign keys, and leaves the caller's transaction usable when the currency is in use. PHP deletes it in the first case, and on PostgreSQL loses the caller's transaction in the second. Tests: `a_refused_delete_of_a_currency_leaves_the_callers_transaction`, `a_used_currency_is_not_deleted_without_foreign_keys`.
 - A call that writes, and `verify()`, are refused inside a transaction that SQLite has rolled back by itself. PHP then commits the entry alone. Tests: `an_entry_is_not_saved_when_sqlite_rolled_its_transaction_back`, `a_transaction_that_sqlite_rolled_back_is_named`.
-- The balance of a party whose type has a colon is zero. PHP answers with that of another party once a period is closed. Test: `a_party_with_a_colon_in_its_type_has_no_balance`.
 - Printed, an error is one line, cut after 4,000 characters, with control characters escaped. The text in the error is as it was built.
 - `preview()` reads the ledger as it is stored, as posting does, and refuses one that is gone with `LedgerNotFound`. PHP uses the model it was given. Test: `a_preview_shows_what_posting_would_store`.
 - `Holds::place()` reads its two accounts as they are stored, also when it is given an `Account`. PHP looks at the rules of the model it was given.
 - `update_account()` and `update_ledger()` apply a change to the row as it is after the wait for its lock. PHP writes the changed columns of a model that may have been read earlier.
 - `AccountChange::archived(true)` on an archived account keeps the time it was archived. In PHP the application writes `archived_at` itself. Test: `an_archived_account_keeps_the_time_it_was_archived`.
-- `created_at` and `updated_at` of ledgers and accounts are written and read in UTC. PHP writes them in the timezone of the application (`app.timezone`): in books it wrote with another one, they are off by the difference. No other time is.
-- `update_ledger()` refuses an exchange account code that is too long or has a NUL byte, and a base currency that is not defined, by name. In PHP only the database can refuse them, and SQLite stores such a code. Test: `a_ledger_is_not_pointed_at_what_cannot_be`.
+- `created_at` and `updated_at` of ledgers and accounts are written and read in UTC. PHP 1.0.0 writes them in the timezone of the application (`app.timezone`), later versions in UTC: in books 1.0.0 wrote with another timezone, they are off by the difference. No other time is.
+- `update_ledger()` refuses a base currency that is not defined by name. In PHP only the database refuses it. Test: `a_ledger_is_not_pointed_at_what_cannot_be`.
 - Persian dates follow the calendar of ICU 76, like PHP built with it. ICU 77 and later place some leap years differently from about the year 1502 on.
 
 ## Without a counterpart
@@ -101,7 +95,7 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | an_adjusting_entry_never_enters_a_hard_closed_period | `tests/boundaries.rs` |  |
 | reopening_a_period_leaves_earlier_soft_closes_alone | `tests/boundaries.rs` |  |
 | a_raw_close_with_a_forged_certificate_is_refused | `tests/boundaries.rs` | PostgreSQL only, as in PHP; also shows that the true certificate passes |
-| raw_entries_outside_their_period_are_refused | `tests/boundaries.rs` | PostgreSQL only, as in PHP. The books start a month earlier: in the PHP test, the guard of the books start refuses the day before the period |
+| raw_entries_outside_their_period_are_refused | `tests/boundaries.rs` | PostgreSQL only, as in PHP |
 | retrying_a_key_with_the_opposite_direction_is_a_conflict | `tests/boundaries.rs` |  |
 | retrying_a_key_for_another_party_is_a_conflict | `tests/boundaries.rs` |  |
 | retrying_a_key_with_another_base_amount_is_a_conflict | `tests/boundaries.rs` |  |
@@ -128,12 +122,16 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | a_definition_that_rolls_back_is_forgotten | `tests/currency.rs` | the crate keeps no currency in memory; the test pins it |
 | a_currency_name_longer_than_its_column_is_refused | `tests/currency.rs` |  |
 | a_draft_refuses_a_currency_code_that_is_not_upper_case | `tests/currency.rs` |  |
+| refusing_to_delete_a_used_currency_keeps_the_callers_other_work | `tests/misuse.rs` | as `a_refused_delete_of_a_currency_leaves_the_callers_transaction` |
+| sqlite_refuses_to_delete_a_currency_without_foreign_keys | `tests/misuse.rs` | as `a_used_currency_is_not_deleted_without_foreign_keys` |
 
 ## tests/Feature/FiscalYearTest.php
 
 | test | in | note |
 | --- | --- | --- |
 | a_july_year_closes_on_june_30_and_its_last_period_after_that | `tests/fiscal_year.rs` |  |
+| a_calendar_whose_ends_are_the_last_day_is_refused | `tests/misuse.rs` | as `a_calendar_with_wrong_bounds_is_refused_by_name` and `a_calendar_with_wrong_years_is_refused_by_name`, with more mistakes |
+| a_fiscal_year_ending_past_9999_is_refused_for_its_range_not_the_calendar | `tests/fiscal_year.rs` | as `a_fiscal_year_past_the_range_is_refused_for_its_range_not_the_calendar`, with the other end of the range |
 
 ## tests/Feature/IdempotencyTest.php
 
@@ -157,6 +155,7 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | a_system_entry_replayed_with_another_kind_is_a_conflict | `src/internal_tests.rs` |  |
 | application_code_cannot_post_a_system_entry | not ported | `post_system` is private to the crate: a call from outside does not compile |
 | an_account_model_of_another_ledger_is_refused | `tests/idempotency.rs` |  |
+| a_retry_matches_after_the_base_currency_changed_under_a_stale_model | `tests/misuse.rs` | as `a_ledger_loaded_before_a_change_of_its_base_currency_retries_the_same_entry` |
 
 ## tests/Feature/ImmutabilityTest.php
 
@@ -209,6 +208,8 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | a_hard_closed_period_set_back_to_open_is_reported | `tests/invariants.rs` | SQLite only, as in PHP |
 | an_entry_before_the_books_start_and_a_reversed_year_end_close_are_reported | `tests/invariants.rs` | SQLite only, as in PHP |
 | a_balance_close_to_the_64_bit_limit_is_reported_before_it_is_unreadable | `tests/invariants.rs` |  |
+| a_period_hard_closed_before_it_ended_is_reported | `tests/invariants.rs` |  |
+| raw_writes_that_used_to_pass_verify_are_reported | `tests/damage.rs` | a test for each kind of write, on both databases |
 
 ## tests/Feature/JalaliFiscalYearTest.php
 
@@ -264,6 +265,8 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | balances_lists_every_currency_an_account_holds | `tests/reports.rs` |  |
 | balances_reads_every_currency_of_one_party_as_of_a_date | `tests/reports.rs` |  |
 | a_statement_reads_a_fixed_currency_account_in_its_own_units | `tests/reports.rs` |  |
+| the_refusal_names_the_latest_reversal_that_blocks_a_revaluation | `tests/multi_currency.rs` |  |
+| a_revaluation_never_puts_a_balance_where_verify_warns_of_it | `tests/multi_currency.rs` |  |
 
 ## tests/Feature/PeriodCloseTest.php
 
@@ -306,6 +309,8 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | recorded_times_are_utc_instants_whatever_the_app_timezone | `tests/period_close.rs` | The timezone changed is that of the PostgreSQL session; the crate reads no other |
 | a_close_refused_for_an_earlier_month_writes_no_rows | `tests/period_close.rs` |  |
 | period_helpers_take_y_m_d_strings | `tests/period_close.rs` | With `Date` values; text is not taken |
+| a_party_type_with_a_colon_never_reads_another_partys_closed_totals | `tests/misuse.rs` |  |
+| ledgers_and_accounts_record_utc_like_every_other_row | `tests/period_close.rs` | the timezone is that of the database session: a Rust program has none of its own |
 
 ## tests/Feature/PostgresGuardsTest.php
 
@@ -442,6 +447,8 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | ids_are_lower_case_and_dates_serialize_as_accounting_dates | `tests/posting.rs` |  |
 | a_partly_published_config_keeps_the_defaults_it_leaves_out | `tests/posting.rs` | through `config_mut()`: there is no config file |
 | the_facade_can_be_faked_in_application_tests | not ported | Laravel only: there is no facade |
+| reports_of_a_purged_ledger_are_refused_not_empty | `tests/misuse.rs` | as `reports_refuse_a_ledger_that_is_not_in_this_database` |
+| a_balance_is_signed_by_the_account_as_stored_not_a_stale_model | `tests/misuse.rs` | as `an_account_loaded_before_a_change_shows_the_same_balance` |
 
 ## tests/Feature/ReversalTest.php
 
@@ -490,7 +497,7 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | verify_sees_what_only_postgresql_constrains | `tests/reports.rs` | SQLite only, as in PHP |
 | a_document_counter_is_not_read_as_a_gap_once_its_series_numbers_the_journal | `tests/reports.rs` |  |
 | an_error_message_shows_the_start_of_a_large_draft | `tests/robustness.rs` |  |
-| a_date_before_the_persian_calendar_is_named_as_the_reason | `tests/robustness.rs` | the day in the text differs, see above |
+| a_date_before_the_persian_calendar_is_named_as_the_reason | `tests/robustness.rs` |  |
 | a_chart_larger_than_the_parameter_limit_closes_reports_and_purges | `tests/robustness.rs` | PostgreSQL only, as in PHP; takes about 35 seconds |
 | the_year_end_account_cannot_become_never_negative | `tests/robustness.rs` |  |
 | recorded_times_serialize_as_the_same_instant_in_any_timezone | `tests/robustness.rs` | on PostgreSQL with the session in another timezone |
@@ -572,6 +579,7 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | a_hold_is_placed_only_from_a_never_negative_balance | `tests/wallet.rs` |  |
 | a_foreign_hold_is_settled_with_the_paying_accounts_carrying_value | `tests/wallet.rs` |  |
 | never_negative_can_be_turned_on_after_use_but_not_off | `tests/wallet.rs` |  |
+| a_hold_never_ends_before_it_was_placed | `tests/misuse.rs` | as `a_hold_does_not_end_before_it_was_placed` |
 
 ## tests/Feature/YearEndTest.php
 

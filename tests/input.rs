@@ -60,8 +60,7 @@ db_tests! {
         assert_refused!(closed, InvalidArgument, "needs a type and a key");
     }
 
-    /// The PHP package checks neither the journal's own series nor a new name of a currency.
-    async fn a_nul_byte_is_refused_where_the_php_package_takes_it(mut ctx: Ctx) {
+    async fn a_nul_byte_is_refused_in_the_series_of_entries_and_a_new_name_of_a_currency(mut ctx: Ctx) {
         ctx.accounting.config_mut().numbering_enabled = true;
         ctx.accounting.config_mut().numbering_series = "J\0E".into();
         assert_refused!(ctx.post(&sale("S1", 1, "2026-03-10")).await, InvalidArgument, "NUL byte");
@@ -117,6 +116,21 @@ db_tests! {
             assert_refused!(ctx.reopen(key).await, InvalidArgument, "Not a");
             assert_refused!(ctx.close_year(key, "3900").await, InvalidArgument, "Not a");
         }
+
+        let row = |code: &str, name: &str| [ChartAccount::new(code, name, AccountType::Asset)];
+        let blank = NewLedger::new(" ", "USD", day("2026-01-01"), "UTC");
+        let Ctx { db, accounting, ledger, .. } = &mut ctx;
+        let seeded = accounting.seed_chart(&mut *db, ledger, &row("", "x")).await;
+        assert_refused!(seeded, InvalidArgument, "An account code cannot be empty");
+        let seeded = accounting.seed_chart(&mut *db, ledger, &row("9", " \n")).await;
+        assert_refused!(seeded, InvalidArgument, "An account name cannot be empty");
+        assert_refused!(accounting.create_ledger(&mut *db, &blank).await, InvalidArgument, "A ledger name cannot be empty");
+        assert_refused!(ctx.change_account("1100", AccountChange::new().name("")).await, InvalidArgument, "cannot be empty");
+        assert_refused!(ctx.change_ledger(LedgerChange::new().name("\t")).await, InvalidArgument, "cannot be empty");
+        assert_eq!((1, 0), (ctx.count("accounting_ledgers").await, ctx.count("accounting_accounts where code = '9'").await));
+        // An account that is there keeps its name, whatever its row says: an application seeds its chart on every start.
+        ctx.seed(&row("1100", "")).await;
+        assert_eq!("Cash", ctx.account("1100").await.name);
     }
 
     async fn meta_is_stored_and_read_back(mut ctx: Ctx) {

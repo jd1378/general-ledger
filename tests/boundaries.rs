@@ -218,8 +218,8 @@ postgres_tests! {
     }
 
     async fn raw_entries_outside_their_period_are_refused(mut ctx: Ctx) {
-        // Else the guard of the books start refuses the day before the period, as it does in the PHP test.
-        ctx.start_books_on("2025-12-01").await;
+        // Else the guard of the books start refuses the day before the period.
+        ctx.start_books_on("2025-01-01").await;
         let entry = ctx.post(&sale("S1", 500, "2026-01-10")).await.unwrap();
         for (i, day) in ["2026-02-01", "2025-12-31"].into_iter().enumerate() {
             let copy = format!(
@@ -230,7 +230,7 @@ postgres_tests! {
                 entry.id
             );
             let error = raw_transaction(&mut ctx.db, &[copy]).await.expect_err(day).to_string();
-            assert!(error.contains("accounting:") && error.contains("period"), "{day}: {error}");
+            assert!(error.contains(&format!("accounting: entry date {day} is outside its period")), "{day}: {error}");
         }
     }
 }

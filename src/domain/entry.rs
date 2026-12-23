@@ -13,6 +13,7 @@ pub(crate) const FISCAL_YEAR_SOURCE: &str = "accounting_fiscal_year";
 pub(crate) const YEAR_END_PURPOSE: &str = "year_end_close";
 /// Source type of a revaluation.
 pub(crate) const REVALUATION_SOURCE: &str = "accounting_revaluation";
+pub(crate) const REVALUATION_PURPOSE: &str = "revaluation";
 /// Purpose of placing a hold.
 pub(crate) const HOLD_PURPOSE: &str = "hold";
 /// Purpose of settling or releasing a hold: one, so the idempotency key makes the two exclude each other.

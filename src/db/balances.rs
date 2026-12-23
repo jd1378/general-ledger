@@ -122,6 +122,9 @@ pub(crate) async fn scan(conn: &mut Conn<'_>, scope: &Scope<'_>, per: Per) -> Re
 
 /// The totals of the closed periods (which end by the cutoff) plus the rows dated from the cutoff on, or every row
 /// without closed periods.
+///
+/// The totals name a party "type:id", so `a:b` with the id `c` would be answered with those of `a` with the id `b:c`. A
+/// posting refuses a type with a colon: only rows written past it can have one, and those are read as they are.
 async fn rolled_forward(
     conn: &mut Conn<'_>,
     scope: &Scope<'_>,
@@ -132,15 +135,14 @@ async fn rolled_forward(
         Per::Account => "account_id",
         Per::Currency => "currency",
     };
+    let ambiguous = matches!(scope.parties, Parties::One(party) if party.kind.contains(':'));
+    let closed = closed.filter(|_| !ambiguous);
     // Units of several currencies add up to nothing, and their sum could overflow where every real balance fits.
     let one_currency = scope.currency.is_some() || per == Per::Currency;
     let units = |column: &str| if one_currency { format!("sum({column})") } else { "0".to_owned() };
     let mut totals: BTreeMap<String, Totals> = BTreeMap::new();
 
-    // The totals name a party "type:id". A posting refuses a type with a colon, so there are none for such a party, and
-    // `a:b` with the id `c` must not be answered with those of `a` with the id `b:c`.
-    let ambiguous = matches!(scope.parties, Parties::One(party) if party.kind.contains(':'));
-    if let Some((_, ids)) = closed.filter(|_| !ambiguous) {
+    if let Some((_, ids)) = closed {
         let party_key = match scope.parties {
             Parties::All => None,
             Parties::Without => Some(String::new()),

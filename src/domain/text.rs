@@ -19,6 +19,14 @@ pub(crate) fn assert_storable(value: &str, what: &str, max: Option<usize>) -> Re
     Ok(())
 }
 
+/// For names and codes people read: one of only spaces names nothing.
+pub(crate) fn assert_not_blank(value: &str, what: &str) -> Result<()> {
+    if trim(value).is_empty() {
+        return Err(Error::InvalidArgument(format!("{what} cannot be empty.")));
+    }
+    Ok(())
+}
+
 /// Without the white space PHP's `trim()` takes off, and no other: descriptions are stored trimmed, by both packages alike.
 pub(crate) fn trim(value: &str) -> &str {
     value.trim_matches([' ', '\t', '\n', '\r', '\0', '\x0b'])

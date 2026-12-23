@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use super::account::{Account, AccountType, PartyRule};
 use super::entry::Entry;
+use super::ints;
 use super::pairer::{ResolvedLine, TransferKind};
 use super::reference::Reference;
 use crate::error::{Error, Result};
@@ -60,6 +61,13 @@ pub(crate) fn revaluation_lines(
     let mut to_exchange: BTreeMap<String, i64> = BTreeMap::new();
     for Position { account, currency, party, units, base_amount } in positions {
         let target = to_base_amount(&account, &currency, units)?;
+        if target.unsigned_abs() >= ints::HALF.unsigned_abs() {
+            return refuse(format!(
+                "The revaluation callback returned {target} for {units} {currency} on {}: a base value stays below 2^62 in \
+                 size.",
+                account.code
+            ));
+        }
         if target != 0 && target.signum() != units.signum() {
             return refuse(format!(
                 "The revaluation callback returned {target} for {units} {currency} on {}: it takes and returns a \
@@ -134,6 +142,16 @@ pub(crate) fn assert_takes_year_end(account: &Account) -> Result<()> {
 /// The purpose of run `number` of an adjustment: "revaluation", "revaluation:2", "revaluation:3"...
 pub(crate) fn run_purpose(purpose: &str, number: usize) -> String {
     if number == 1 { purpose.into() } else { format!("{purpose}:{number}") }
+}
+
+/// Whether `run` is what [`run_purpose`] makes of `purpose` for one of its runs.
+pub(crate) fn is_run_of(run: &str, purpose: &str) -> bool {
+    run.strip_prefix(purpose).is_some_and(|number| {
+        number.is_empty()
+            || number
+                .strip_prefix(':')
+                .is_some_and(|n| !n.is_empty() && !n.starts_with('0') && n.bytes().all(|digit| digit.is_ascii_digit()))
+    })
 }
 
 /// The number of a run, by its purpose. Runs are ordered by it: created_at is the writer's clock outside PostgreSQL, and two

@@ -37,4 +37,13 @@ db_tests! {
         assert_eq!(1_570, ctx.bal("1100").await);
         assert_eq!(Vec::<String>::new(), ctx.breaches().await);
     }
+
+    async fn a_fiscal_year_past_the_range_is_refused_for_its_range_not_the_calendar(mut ctx: Ctx) {
+        ctx.change_ledger(LedgerChange::new().fiscal_year_start_month(7)).await.unwrap();
+        // The first starts in the year 0, the last ends in 10000: years the calendar cannot name.
+        for year in ["0000", "9999"] {
+            let message = format!("Fiscal year {year} is not within the years 0001 to 9999.");
+            assert_refused!(ctx.close_year(year, "3900").await, InvalidArgument, message.as_str());
+        }
+    }
 }

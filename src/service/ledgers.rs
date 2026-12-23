@@ -222,6 +222,7 @@ impl Accounting {
             updated_at: None,
         };
         text::assert_storable(&ledger.name, "A ledger name", Some(255))?;
+        text::assert_not_blank(&ledger.name, "A ledger name")?;
         self.calendar(&ledger)?.key(ledger.starts_on)?; // refuses a start the calendar cannot name
         assert_timezone(&ledger.timezone)?;
         let mut tx = conn.begin().await?;
@@ -287,6 +288,7 @@ impl Accounting {
     fn assert_storable_change(&self, stored: &Ledger, wanted: &Ledger) -> Result<()> {
         if wanted.name != stored.name {
             text::assert_storable(&wanted.name, "A ledger name", Some(255))?;
+            text::assert_not_blank(&wanted.name, "A ledger name")?;
         }
         if wanted.owner != stored.owner
             && let Some(owner) = &wanted.owner

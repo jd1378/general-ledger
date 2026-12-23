@@ -44,8 +44,9 @@ pub(super) fn last_day(end: Date) -> Result<Date> {
 }
 
 /// The bounds of a period, checked against its key. A calendar of the application that gives the last day as the end, say,
-/// would count that day's entries twice, and a walk from period to period would never end.
-fn checked_bounds(calendar: &dyn PeriodCalendar, key: &str) -> Result<(Date, Date)> {
+/// would count that day's entries twice, and a walk from period to period would never end. Bounds whose first or last day the
+/// calendar cannot name are past its range, which is no mistake: they are left unchecked.
+pub(super) fn checked_bounds(calendar: &dyn PeriodCalendar, key: &str) -> Result<(Date, Date)> {
     checked("period", key, calendar.bounds(key)?, |day| calendar.key(day))
 }
 
@@ -61,11 +62,18 @@ fn checked(
     (start, end): (Date, Date),
     name_of: impl Fn(Date) -> Result<String>,
 ) -> Result<(Date, Date)> {
-    let holds = |day: Date| name_of(day).is_ok_and(|other| other == name);
-    let first = holds(start) && !start.yesterday().is_ok_and(holds);
-    let last = end.yesterday().is_ok_and(holds) && !holds(end);
-    if start < end && first && last {
-        return Ok((start, end));
+    // `None`: a day the calendar cannot name.
+    let holds = |day: Date| match name_of(day) {
+        Ok(other) => Ok(Some(other == name)),
+        Err(Error::InvalidArgument(_)) => Ok(None),
+        Err(e) => Err(e),
+    };
+    if start < end {
+        let (Some(first), Some(last)) = (holds(start)?, holds(last_day(end)?)?) else { return Ok((start, end)) };
+        let before = start.yesterday().ok().map(holds).transpose()?.flatten();
+        if first && last && before != Some(true) && holds(end)? != Some(true) {
+            return Ok((start, end));
+        }
     }
     Err(Error::Configuration(format!(
         "The calendar gives {start} to {end} as the bounds of {what} {name}. They must be its first day and the day after its \

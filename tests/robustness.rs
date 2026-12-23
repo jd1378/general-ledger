@@ -206,9 +206,12 @@ db_tests! {
     }
 
     async fn a_date_before_the_persian_calendar_is_named_as_the_reason(mut ctx: Ctx) {
-        let old = NewLedger::new("Old", "USD", day("0600-01-01"), "UTC").calendar(JalaliMonthlyCalendar::NAME);
-        let created = ctx.accounting.create_ledger(&mut ctx.db, &old).await;
-        assert_refused!(created, InvalidArgument, "starts on 0622-03-21");
+        let starting = |on: &str| NewLedger::new("Old", "USD", day(on), "UTC").calendar(JalaliMonthlyCalendar::NAME);
+        // The first day it names is the first day it accepts.
+        let first = ctx.accounting.create_ledger(&mut ctx.db, &starting("0622-03-21")).await.unwrap();
+        assert_eq!("0001-01", ctx.accounting.period_key(&first, day("0622-03-21")).unwrap());
+        let created = ctx.accounting.create_ledger(&mut ctx.db, &starting("0622-03-20")).await;
+        assert_refused!(created, InvalidArgument, "starts on 0622-03-21 (got 0622-03-20)");
     }
 
     async fn recorded_times_serialize_as_the_same_instant_in_any_timezone(mut ctx: Ctx) {

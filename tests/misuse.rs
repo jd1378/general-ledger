@@ -103,6 +103,39 @@ db_tests! {
         }
     }
 
+    // Bounds that cannot be checked are no mistake: a calendar may begin in the middle of a month and of a year.
+    async fn a_calendar_that_cannot_name_a_first_day_is_no_mistake(mut ctx: Ctx) {
+        #[derive(Debug)]
+        struct Since(Date, MonthlyCalendar);
+        impl PeriodCalendar for Since {
+            fn key(&self, date: Date) -> Result<String> {
+                if date < self.0 {
+                    return Err(Error::InvalidArgument(format!("{date} is before this calendar.")));
+                }
+                self.1.key(date)
+            }
+            fn bounds(&self, key: &str) -> Result<(Date, Date)> {
+                self.1.bounds(key)
+            }
+            fn fiscal_year(&self, key: &str) -> Result<String> {
+                self.1.fiscal_year(key)
+            }
+            fn fiscal_year_bounds(&self, year: &str) -> Result<(Date, Date)> {
+                self.1.fiscal_year_bounds(year)
+            }
+        }
+        let accounting = ctx
+            .accounting
+            .clone()
+            .with_calendar("since", |month| Ok(Since(day("2026-01-10"), MonthlyCalendar::new(month)?)));
+        let new = NewLedger::new("Since", "USD", day("2026-01-10"), "UTC").calendar("since");
+        let ledger = accounting.create_ledger(&mut ctx.db, &new).await.unwrap();
+        accounting.seed_chart(&mut ctx.db, &ledger, &common::chart()).await.unwrap();
+        accounting.post(&mut ctx.db, &ledger, &sale("1", 100, "2026-01-15")).await.unwrap();
+        accounting.hard_close_period(&mut ctx.db, &ledger, "2026-01", None).await.unwrap();
+        assert!(accounting.verify(&mut ctx.db, Some(&[&ledger.id])).await.unwrap().ok());
+    }
+
     async fn a_preview_shows_what_posting_would_store(mut ctx: Ctx) {
         let old = ctx.ledger.clone();
         ctx.change_ledger(LedgerChange::new().base_currency("EUR")).await.unwrap();
@@ -267,7 +300,7 @@ db_tests! {
     }
 
     // A closed period keeps its totals under "type:id".
-    async fn a_party_with_a_colon_in_its_type_has_no_balance(mut ctx: Ctx) {
+    async fn a_party_type_with_a_colon_never_reads_another_partys_closed_totals(mut ctx: Ctx) {
         let (real, odd) = (Reference::new("customer", "eu:7"), Reference::new("customer:eu", "7"));
         let invoice = draft("inv", "1", "issue", "2026-01-10", "Invoice")
             .increase(Line::new("1200", 100).party(&real))

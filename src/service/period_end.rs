@@ -14,7 +14,7 @@ use crate::db::accounts::{self, Lock};
 use crate::db::{Conn, entries, ledgers, period_end, periods};
 use crate::domain::account::Account;
 use crate::domain::dates;
-use crate::domain::entry::{Entry, FISCAL_YEAR_SOURCE, REVALUATION_SOURCE, YEAR_END_PURPOSE};
+use crate::domain::entry::{Entry, FISCAL_YEAR_SOURCE, REVALUATION_PURPOSE, REVALUATION_SOURCE, YEAR_END_PURPOSE};
 use crate::domain::ledger::Ledger;
 use crate::domain::period_end::{
     RETAINED_EARNINGS, assert_takes_year_end, closing_lines, revaluation_lines, run_number, run_purpose,
@@ -55,9 +55,10 @@ impl Accounting {
     ///
     /// `to_base_amount` gets the account, the currency and the balance's units, signed debit-positive: negative for a
     /// liability. Its result has the same sign (a linear conversion does; a magnitude would rewrite a liability as an asset)
-    /// and is 0 for no units; anything else is refused, and an error it returns stops the run. No other limit applies, not
-    /// even `Config::max_line_amount`: a wrong rate is booked as it is. A balance with neither units
-    /// nor base value is not asked for. It runs under the ledger's exclusive lock, so postings to the ledger wait for it:
+    /// and is 0 for no units; anything else is refused, and an error it returns stops the run. A result of 2^62 or more in
+    /// size is refused too: [`verify`](Self::verify) would warn of the balance. No other limit applies, not even
+    /// `Config::max_line_amount`: a wrong rate is booked as it is. A balance with neither units nor base value is not asked
+    /// for. It runs under the ledger's exclusive lock, so postings to the ledger wait for it:
     /// have the rates ready, do not fetch them in it.
     ///
     /// A run is refused before one that still stands, or before a later reversal of an earlier run. Returns the entry, or
@@ -113,7 +114,7 @@ impl Accounting {
         }
         let run = SystemEntry {
             source: Reference::new(REVALUATION_SOURCE, format!("{}:{day}", ledger.id)),
-            purpose: "revaluation".into(),
+            purpose: REVALUATION_PURPOSE.into(),
             date: day,
             description: format!("Currency revaluation {day}"),
             body: Body::Lines(lines),

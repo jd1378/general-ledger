@@ -2,8 +2,8 @@
 
 mod common;
 
-use common::{Ctx, assert_refused, day, db_tests, sale};
-use general_ledger::{Ledger, NewLedger, Period, PeriodStatus, Result};
+use common::{Ctx, assert_refused, day, db_tests, sale, utc};
+use general_ledger::{AccountChange, Ledger, NewLedger, Period, PeriodStatus, Result};
 
 /// Another ledger, whose books start on `start`.
 async fn books_from(ctx: &mut Ctx, name: &str, start: &str) -> Ledger {
@@ -228,6 +228,24 @@ db_tests! {
                 // The frozen test clock, 10:00 UTC, not Tokyo's 19:00.
                 assert_eq!("2026-03-15 10:00:00", stored, "{table}.{column}");
             }
+        }
+    }
+
+    async fn ledgers_and_accounts_record_utc_like_every_other_row(mut ctx: Ctx) {
+        if ctx.is_postgres() {
+            ctx.db.exec("set time zone 'Asia/Tokyo'").await;
+        }
+        ctx.freeze_at("2026-03-15 10:00:01.7");
+        let ledger = ctx.other_ledger("Another", "Asia/Tehran").await;
+        ctx.change_account("1100", AccountChange::new().name("Cash at bank")).await.unwrap();
+        let account = ctx.account("1100").await;
+        for (read, row) in [
+            (ledger.created_at, format!("select created_at from accounting_ledgers where id = '{}'", ledger.id)),
+            (account.updated_at, format!("select updated_at from accounting_accounts where id = '{}'", account.id)),
+        ] {
+            // Whole seconds, cut and not rounded, with no fraction in the text SQLite keeps.
+            assert_eq!("2026-03-15 10:00:01", ctx.db.value(row).await);
+            assert_eq!(Some(utc("2026-03-15 10:00:01")), read);
         }
     }
 

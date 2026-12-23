@@ -35,14 +35,17 @@ pub struct Comparison {
     pub wording: BTreeMap<(String, String, String), (usize, String)>,
     /// Scenarios left at a deliberate difference that wrote other books.
     pub left: usize,
-    series_has_nul: bool,
+    /// Whether the scenario moved transfers to another ledger with SQL of its own.
+    moves_transfers: bool,
 }
 
 impl Comparison {
     /// The differences in the order of the scenario, the tables last.
     pub fn differences(&mut self, scenario: &Value, expected: &Value, actual: &Value) -> Vec<Difference> {
         let mut found = Vec::new();
-        self.series_has_nul = has_nul(&scenario["config"]["series"]);
+        self.moves_transfers = scenario["ops"].as_array().into_iter().flatten().any(|op| {
+            op["sql"].as_str().is_some_and(|sql| sql.starts_with("update accounting_transfers set ledger_id = "))
+        });
         let same_state = self.results(&scenario["ops"], &expected["results"], &actual["results"], "", &mut found);
         // Where one side wrote what the other refused, on purpose, the books go apart: nothing later can be compared.
         if same_state {
@@ -98,7 +101,7 @@ impl Comparison {
                 continue;
             }
             if op["op"] == "verify" && expected != actual {
-                let actual = self.without_new_findings(actual);
+                let actual = self.without_moved_transfers(actual);
                 let (expected, actual) = self.without_overflows(expected, &actual);
                 self.walk(&expected, &actual, &at, "", found);
                 continue;
@@ -253,20 +256,8 @@ impl Comparison {
         {
             return Some(OVERFLOW);
         }
-        let refuses_nul = actual["error"] == "InvalidArgument" && php_answered;
-        if refuses_nul
-            && says(actual, "message", "A series contains a NUL byte.")
-            && (self.series_has_nul || has_nul(&op["series"]))
-        {
-            return Some("a NUL byte in a series is refused");
-        }
-        if refuses_nul
-            && says(actual, "message", "contains a NUL byte.")
-            && (has_nul(&op["name"]) || has_nul(&op["set"]["name"]))
-        {
-            return Some("a NUL byte in the name of a currency is refused");
-        }
-        if refuses_nul
+        if php_answered
+            && actual["error"] == "InvalidArgument"
             && says(actual, "message", "contains a NUL byte.")
             && op["op"] == "hold_status"
             && op["source"].as_array().is_some_and(|s| s.iter().any(has_nul))
@@ -290,21 +281,6 @@ impl Comparison {
         if actual["error"] == "Database" && unknown.iter().any(|text| says(actual, "driver_message", text)) {
             return Some("a stored type, status or rule that is none is refused");
         }
-        let empty = |v: &Value| match v {
-            Value::Object(fields) => {
-                fields.values().all(|v| *v == 0 || *v == true || v.as_array().is_some_and(Vec::is_empty))
-            }
-            v => *v == 0 || v.as_array().is_some_and(Vec::is_empty),
-        };
-        let reports = ["trial_balance", "income_statement", "balance", "balances", "base_balance", "statement"];
-        if php_answered
-            && reports.iter().any(|report| op["op"] == *report)
-            && actual["error"] == "LedgerNotFound"
-            && says(actual, "message", "is not in this database")
-            && empty(expected)
-        {
-            return Some("a report on a ledger that is gone is refused");
-        }
         if op["op"] == "preview"
             && actual["error"] == "LedgerNotFound"
             && expected["message"].as_str().is_some_and(|message| message.starts_with("Unknown account "))
@@ -314,18 +290,21 @@ impl Comparison {
         None
     }
 
-    /// Damage that only the crate's checks name. PHP reports what else follows from it, or nothing.
-    fn without_new_findings(&mut self, actual: &Value) -> Value {
+    /// PHP counts the transfers of an entry whatever ledger they name, the crate only those of the entry's own.
+    fn without_moved_transfers(&mut self, actual: &Value) -> Value {
         let mut actual = actual.clone();
-        if let Some(breaches) = actual["breaches"].as_array_mut() {
+        if self.moves_transfers
+            && let Some(breaches) = actual["breaches"].as_array_mut()
+        {
             let all = breaches.len();
             breaches.retain(|b| {
-                !b["message"]
-                    .as_str()
-                    .is_some_and(|m| m.contains("is no year-end close but has the document type of one"))
+                b["check"] != "entries_well_formed" || b["context"]["transfers"] == b["context"]["declared"]
             });
             if breaches.len() < all {
-                *self.allowed.entry("an entry that poses as a year-end close is found").or_default() += 1;
+                *self.allowed.entry("transfers moved to another ledger are missed").or_default() += 1;
+            }
+            if breaches.is_empty() {
+                actual["exit"] = 0.into();
             }
         }
         actual

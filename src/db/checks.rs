@@ -10,7 +10,8 @@ use sqlx::Connection as _;
 
 use super::{Conn, Row, Tx, Val};
 use crate::domain::breach::Breach;
-use crate::domain::entry::{FISCAL_YEAR_SOURCE, HOLD_END_PURPOSE, HOLD_PURPOSE, YEAR_END_PURPOSE};
+use crate::domain::entry::{FISCAL_YEAR_SOURCE, HOLD_END_PURPOSE, HOLD_PURPOSE, REVALUATION_SOURCE};
+use crate::domain::ints;
 use crate::domain::pairer::TransferKind;
 use crate::error::Result;
 
@@ -40,12 +41,16 @@ pub(crate) async fn read_one_snapshot(conn: &mut Conn<'_>) -> Result<()> {
     Ok(())
 }
 
-/// Ledgers whose row is gone while their accounts are still there. Foreign keys refuse that: only a bypass leaves one.
+/// Ledgers whose row is gone while accounts or periods of theirs are still there. Foreign keys refuse that: only a bypass
+/// leaves one. Every entry needs a period and every transfer its accounts, so these two small tables are enough to notice.
 pub(crate) async fn lost_ledgers(conn: &mut Conn<'_>) -> Result<Vec<String>> {
-    let sql = format!(
-        "select distinct a.ledger_id as id from accounting_accounts a
-         where not exists (select 1 from accounting_ledgers l where l.id = a.ledger_id) limit {LIMIT}"
-    );
+    let lost = |table: &str| {
+        format!(
+            "select t.ledger_id as id from {table} t
+             where not exists (select 1 from accounting_ledgers l where l.id = t.ledger_id)"
+        )
+    };
+    let sql = format!("{} union {} limit {LIMIT}", lost("accounting_accounts"), lost("accounting_periods"));
     ids(conn, sql, &[]).await
 }
 
@@ -215,30 +220,49 @@ pub(crate) async fn periods_with_a_close(conn: &mut Conn<'_>, ledger_id: &str) -
     list(conn, sql, &[Val::Id(ledger_id)], stored_period).await
 }
 
-pub(crate) async fn entries_outside_their_period(conn: &mut Conn<'_>, ledger_id: &str) -> Result<Vec<String>> {
+/// The entries dated outside their period, and those whose period is gone (`true`).
+pub(crate) async fn entries_outside_their_period(conn: &mut Conn<'_>, ledger_id: &str) -> Result<Vec<(String, bool)>> {
     let sql = format!(
-        "select e.id from accounting_entries e join accounting_periods p on p.id = e.period_id where e.ledger_id = $1
-           and (p.ledger_id <> e.ledger_id or e.entry_date < p.starts_on or e.entry_date >= p.ends_before) limit {LIMIT}"
+        "select e.id, p.id as period_id from accounting_entries e left join accounting_periods p on p.id = e.period_id
+         where e.ledger_id = $1 and (p.id is null or p.ledger_id <> e.ledger_id or e.entry_date < p.starts_on
+           or e.entry_date >= p.ends_before) limit {LIMIT}"
     );
-    ids(conn, sql, &[Val::Id(ledger_id)]).await
+    list(conn, sql, &[Val::Id(ledger_id)], |row| Ok((row.text("id")?, row.opt_text("period_id")?.is_none()))).await
 }
 
-/// Entries under the document type of a year-end close that are none. Income statements leave that type out. (A later run
-/// for the same year has the purpose `year_end_close:2`, and so on.)
-pub(crate) async fn false_year_end_closes(conn: &mut Conn<'_>, ledger_id: &str) -> Result<Vec<String>> {
-    let sql = format!(
-        "select id from accounting_entries where ledger_id = $1 and source_type = '{FISCAL_YEAR_SOURCE}'
-           and (purpose not like '{YEAR_END_PURPOSE}%' or substr(source_id, 1, 27) <> ledger_id || ':') limit {LIMIT}"
-    );
-    ids(conn, sql, &[Val::Id(ledger_id)]).await
+/// An entry with the document type of a year-end close or a revaluation.
+pub(crate) struct PeriodEndEntry {
+    pub(crate) id: String,
+    pub(crate) source_type: String,
+    pub(crate) source_id: String,
+    pub(crate) purpose: String,
+    /// `None`: no date, or one no calendar here has.
+    pub(crate) entry_date: Option<Date>,
+    pub(crate) is_adjustment: bool,
 }
 
-pub(crate) async fn entries_without_a_period(conn: &mut Conn<'_>, ledger_id: &str) -> Result<Vec<String>> {
+/// The next of them after the entry `after`, by id, at most 1,000: a raw write may have given any number that type.
+pub(crate) async fn period_end_entries(
+    conn: &mut Conn<'_>,
+    ledger_id: &str,
+    after: &str,
+) -> Result<Vec<PeriodEndEntry>> {
     let sql = format!(
-        "select e.id from accounting_entries e where e.ledger_id = $1
-           and not exists (select 1 from accounting_periods p where p.id = e.period_id) limit {LIMIT}"
+        "select id, source_type, source_id, purpose, entry_date, is_adjustment from accounting_entries
+         where ledger_id = $1 and source_type in ({}) and id > $2 order by id limit 1000",
+        quoted([FISCAL_YEAR_SOURCE, REVALUATION_SOURCE])
     );
-    ids(conn, sql, &[Val::Id(ledger_id)]).await
+    list(conn, sql, &[Val::Id(ledger_id), Val::Text(after)], |row| {
+        Ok(PeriodEndEntry {
+            id: row.text("id")?,
+            source_type: row.text("source_type")?,
+            source_id: row.text("source_id")?,
+            purpose: row.text("purpose")?,
+            entry_date: row.date("entry_date").ok(),
+            is_adjustment: row.bool("is_adjustment")?,
+        })
+    })
+    .await
 }
 
 pub(crate) async fn entries_before(conn: &mut Conn<'_>, ledger_id: &str, start: Date) -> Result<Vec<String>> {
@@ -468,9 +492,9 @@ pub(crate) struct LargeBalance {
     pub(crate) base: String,
 }
 
-/// Accounts past 2^62, half of what a 64-bit integer holds, in units or base value.
+/// Accounts past half of what a 64-bit integer holds, in units or base value.
 pub(crate) async fn balances_near_the_limit(conn: &mut Conn<'_>, ledger_id: &str) -> Result<Vec<LargeBalance>> {
-    let half = 1_i64 << 62;
+    let half = ints::HALF;
     let sql = format!(
         "select a.code, s.currency, cast(sum(s.amount) as text) as amount, cast(sum(s.base_amount) as text) as base
          from accounting_transfer_sides s join accounting_accounts a on a.id = s.account_id where s.ledger_id = $1

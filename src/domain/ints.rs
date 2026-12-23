@@ -2,6 +2,9 @@
 
 use crate::error::{Error, Result};
 
+/// 2^62, half of what a 64-bit integer holds. From here on `verify()` warns of a balance, and a revaluation refuses one.
+pub(crate) const HALF: i64 = 1 << 62;
+
 /// A database integer or integral numeric as text (PostgreSQL's `sum(bigint)` is a numeric).
 pub(crate) fn from_db(value: &str) -> Result<i64> {
     let text = value.trim();

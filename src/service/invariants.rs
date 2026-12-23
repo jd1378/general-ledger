@@ -7,12 +7,16 @@ use std::pin::Pin;
 use serde_json::{Value, json};
 
 use super::accounting::Accounting;
-use crate::db::checks::{self, BadBalance, BadReversal};
+use super::periods::{checked_bounds, checked_year_bounds, last_day};
+use crate::db::checks::{self, BadBalance, BadReversal, PeriodEndEntry};
 use crate::db::{Conn, ledgers, periods};
 use crate::domain::breach::{Breach, InvariantReport, Severity};
+use crate::domain::calendar::PeriodCalendar;
+use crate::domain::entry::{FISCAL_YEAR_SOURCE, REVALUATION_PURPOSE, YEAR_END_PURPOSE};
 use crate::domain::ints;
 use crate::domain::ledger::Ledger;
 use crate::domain::period::PeriodStatus;
+use crate::domain::period_end::is_run_of;
 use crate::error::{Error, Result};
 
 /// What [`Invariant::check`] returns: `Err` when the check could not run.
@@ -159,6 +163,12 @@ impl Accounting {
                 }
             }
             None => {
+                for id in checks::lost_ledgers(&mut conn).await? {
+                    let message = format!(
+                        "accounts or periods of ledger {id} remain, but the ledger does not exist; they were not checked"
+                    );
+                    breaches.push(Breach::new("ledger_exists", id, message));
+                }
                 let mut page = checks::ledger_ids(&mut conn, "").await?;
                 while let Some(last) = page.last().cloned() {
                     for id in &page {
@@ -166,11 +176,6 @@ impl Accounting {
                         checked += 1;
                     }
                     page = checks::ledger_ids(&mut conn, &last).await?;
-                }
-                for id in checks::lost_ledgers(&mut conn).await? {
-                    let message = "the ledger is gone, but its accounts are still there; nothing of it was checked";
-                    breaches.push(Breach::new("ledger_exists", id, message));
-                    checked += 1;
                 }
             }
         }
@@ -239,7 +244,7 @@ impl Accounting {
         let conn = &mut tx.conn();
         let mut found = Findings { invariant: check.name(), ledger_id: &ledger.id, breaches };
         let result = match check {
-            BuiltIn::EntriesAreWellFormed => entries_are_well_formed(conn, ledger, &mut found).await,
+            BuiltIn::EntriesAreWellFormed => self.entries_are_well_formed(conn, ledger, &mut found).await,
             BuiltIn::LedgerBalances => ledger_balances(conn, ledger, &mut found).await,
             BuiltIn::TransfersMatchTheirAccounts => transfers_match_their_accounts(conn, ledger, &mut found).await,
             BuiltIn::EntriesWithinTheirPeriod => self.entries_within_their_period(conn, ledger, &mut found).await,
@@ -268,7 +273,7 @@ impl Accounting {
         let calendar = self.calendar(ledger)?;
         let stored = checks::periods(conn, &ledger.id).await?;
         for p in &stored {
-            let (start, end) = match calendar.bounds(&p.key) {
+            let (start, end) = match checked_bounds(calendar.as_ref(), &p.key) {
                 Ok(bounds) => bounds,
                 Err(Error::InvalidArgument(_)) => {
                     found.integrity(
@@ -306,12 +311,12 @@ impl Accounting {
             );
         }
 
+        // An entry whose period row is gone is in no period: no close and no balance read by period would count it.
         let outside = checks::entries_outside_their_period(conn, &ledger.id).await?;
-        found.entries(&outside, "is dated outside its period", "entries dated outside their period");
-
-        // Balances are read by period where they can be, so a report may leave these out.
-        let lost = checks::entries_without_a_period(conn, &ledger.id).await?;
-        found.entries(&lost, "belongs to a period that is gone", "entries whose period is gone");
+        found.list(Severity::Integrity, &outside, "entries dated outside their period", |(id, is_lost)| {
+            let what = if *is_lost { "belongs to no period" } else { "is dated outside its period" };
+            (format!("entry {id} {what}"), json!({ "entry_id": id }))
+        });
 
         // PostgreSQL's entry guard refuses these; on SQLite a raw write or a raw change of starts_on can leave one.
         let start = ledger.starts_on;
@@ -332,8 +337,10 @@ impl Accounting {
     /// record or certificate rows was un-closed by a bypass, is reported, and is still compared with the certificate it kept.
     /// Only a bypass (a disabled trigger, raw SQL on SQLite) can break this.
     ///
-    /// The guards of PostgreSQL accept a raw close of a period that has not ended. It stops every posting before that end, for
-    /// good, so it is reported, unless `Config::allow_early_close` makes such a close an ordinary one.
+    /// A period hard-closed before it ended is reported too: with sequential closes it refuses every posting up to its end, and
+    /// nothing takes it back. Without `Config::allow_early_close` the crate never closes one, but the guards of PostgreSQL
+    /// accept a raw close; with it, one that has not begun is reported for attention. A day of grace absorbs clocks that
+    /// differ.
     async fn closed_periods_unchanged(
         &self,
         conn: &mut Conn<'_>,
@@ -341,14 +348,30 @@ impl Accounting {
         found: &mut Findings<'_>,
     ) -> Result<()> {
         // Without a date (a damaged timezone, which the check of `never_negative` balances reports) the rest still counts.
-        let today = self.today(ledger).ok();
+        let tomorrow = self.today(ledger).ok().and_then(|today| today.tomorrow().ok());
+        let early_allowed = self.config().allow_early_close;
         for period in checks::periods_with_a_close(conn, &ledger.id).await? {
             let key = &period.key;
-            let early = !self.config().allow_early_close && today.is_some() && period.ends_before > today;
-            if early && period.status == PeriodStatus::Closed.as_str() {
-                let message =
-                    format!("period {key} is closed for good but has not ended; nothing can be posted up to its end");
-                found.add(Severity::Attention, message, json!({ "period": key }));
+            if let (Some(starts_on), Some(ends_before), Some(tomorrow)) =
+                (period.starts_on, period.ends_before, tomorrow)
+                && period.status == PeriodStatus::Closed.as_str()
+                && (if early_allowed { starts_on } else { ends_before }) > tomorrow
+            {
+                let (severity, what) = if early_allowed {
+                    (Severity::Attention, format!("it began ({starts_on})"))
+                } else {
+                    let what = format!("it ended ({ends_before}), which allow_early_close is off for");
+                    (Severity::Integrity, what)
+                };
+                found.add(
+                    severity,
+                    format!("period {key} was hard-closed before {what}; postings up to its end are refused"),
+                    json!({
+                        "period": key,
+                        "starts_on": starts_on.to_string(),
+                        "ends_before": ends_before.to_string(),
+                    }),
+                );
             }
             if period.status != PeriodStatus::Closed.as_str() {
                 let status = &period.status;
@@ -376,6 +399,62 @@ impl Accounting {
                 );
             }
         }
+        Ok(())
+    }
+
+    /// Every entry has all its transfers (at least one), numbered 1 to their count, and every transfer is well-formed:
+    /// amounts >= 0, not both zero, the ledger's base currency, base = amount in the base currency, a party type exactly when
+    /// a party id, not the same account and party on both sides, a known kind. On PostgreSQL these are CHECK constraints and
+    /// foreign keys; on SQLite this is the only check.
+    ///
+    /// Year-end closes and revaluations carry the key and the date the crate gives them: an ordinary entry relabelled as a
+    /// year-end close would leave the income statement. A raw write that copies all of it is not seen.
+    async fn entries_are_well_formed(
+        &self,
+        conn: &mut Conn<'_>,
+        ledger: &Ledger,
+        found: &mut Findings<'_>,
+    ) -> Result<()> {
+        let incomplete = checks::incomplete_entries(conn, &ledger.id).await?;
+        found.list(Severity::Integrity, &incomplete, "incomplete entries", |e| {
+            let what = if e.transfers == e.declared && e.transfers > 0 {
+                format!("has a transfer numbered outside 1..{}", e.declared)
+            } else {
+                format!("has {} of its {} transfers", e.transfers, e.declared)
+            };
+            let context = json!({ "entry_id": e.id, "declared": e.declared, "transfers": e.transfers });
+            (format!("entry {} {what}", e.id), context)
+        });
+
+        let malformed = checks::malformed_transfers(conn, &ledger.id, &ledger.base_currency).await?;
+        found.list(Severity::Integrity, &malformed, "malformed transfers", |id| {
+            (format!("transfer {id} is malformed"), json!({ "transfer_id": id }))
+        });
+
+        let calendar = self.calendar(ledger)?;
+        let mut posing = Vec::new();
+        let mut page = checks::period_end_entries(conn, &ledger.id, "").await?;
+        while let Some(last) = page.last().map(|entry| entry.id.clone()) {
+            for entry in page {
+                if !is_keyed_and_dated(&entry, ledger, calendar.as_ref())? {
+                    posing.push(entry);
+                }
+            }
+            if posing.len() > Breach::LIST_LIMIT {
+                break;
+            }
+            page = checks::period_end_entries(conn, &ledger.id, &last).await?;
+        }
+        found.list(Severity::Integrity, &posing, "system entries keyed otherwise", |e| {
+            let what = if e.source_type == FISCAL_YEAR_SOURCE { "a year-end close" } else { "a revaluation" };
+            let context = json!({
+                "entry_id": e.id,
+                "source_id": e.source_id,
+                "purpose": e.purpose,
+                "entry_date": e.entry_date.map(|day| day.to_string()),
+            });
+            (format!("entry {} is marked {what} but is not keyed and dated as one", e.id), context)
+        });
         Ok(())
     }
 
@@ -415,30 +494,23 @@ fn failed(invariant: &str, ledger: &Ledger, error: &(dyn StdError + 'static)) ->
     Breach::new(invariant, &ledger.id, format!("check failed: {error}")).severity(Severity::Unchecked)
 }
 
-/// Every entry has all its transfers (at least one), numbered 1 to their count, and every transfer is well-formed:
-/// amounts >= 0, not both zero, the ledger's base currency, base = amount in the base currency, a party type exactly when
-/// a party id, not the same account and party on both sides, a known kind. On PostgreSQL these are CHECK constraints and
-/// foreign keys; on SQLite this is the only check.
-async fn entries_are_well_formed(conn: &mut Conn<'_>, ledger: &Ledger, found: &mut Findings<'_>) -> Result<()> {
-    let incomplete = checks::incomplete_entries(conn, &ledger.id).await?;
-    found.list(Severity::Integrity, &incomplete, "incomplete entries", |e| {
-        let what = if e.transfers == e.declared && e.transfers > 0 {
-            format!("has a transfer numbered outside 1..{}", e.declared)
-        } else {
-            format!("has {} of its {} transfers", e.transfers, e.declared)
-        };
-        let context = json!({ "entry_id": e.id, "declared": e.declared, "transfers": e.transfers });
-        (format!("entry {} {what}", e.id), context)
-    });
-
-    let malformed = checks::malformed_transfers(conn, &ledger.id, &ledger.base_currency).await?;
-    found.list(Severity::Integrity, &malformed, "malformed transfers", |id| {
-        (format!("transfer {id} is malformed"), json!({ "transfer_id": id }))
-    });
-
-    let false_closes = checks::false_year_end_closes(conn, &ledger.id).await?;
-    found.entries(&false_closes, "is no year-end close but has the document type of one", "false year-end closes");
-    Ok(())
+/// Whether a year-end close or a revaluation has the key, the purpose and the date the crate gives one.
+fn is_keyed_and_dated(entry: &PeriodEndEntry, ledger: &Ledger, calendar: &dyn PeriodCalendar) -> Result<bool> {
+    let Some(name) = entry.source_id.strip_prefix(&ledger.id).and_then(|rest| rest.strip_prefix(':')) else {
+        return Ok(false);
+    };
+    if entry.source_type != FISCAL_YEAR_SOURCE {
+        let is_its_day = entry.entry_date.is_some_and(|day| day.to_string() == name);
+        return Ok(is_its_day && is_run_of(&entry.purpose, REVALUATION_PURPOSE));
+    }
+    if !entry.is_adjustment || !is_run_of(&entry.purpose, YEAR_END_PURPOSE) {
+        return Ok(false);
+    }
+    match checked_year_bounds(calendar, name) {
+        Ok((_, end)) => Ok(entry.entry_date == Some(last_day(end)?)),
+        Err(Error::InvalidArgument(_)) => Ok(false), // the calendar has no such year
+        Err(e) => Err(e),
+    }
 }
 
 /// The sides view every report reads sums to zero in base amounts and in every currency, so every report sees balanced
