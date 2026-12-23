@@ -28,8 +28,14 @@ $scenarios = $files === [] ? (function () {
     }
 })() : array_map(file_get_contents(...), $files);
 
+$last = null;
 foreach ($scenarios as $json) {
     $scenario = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+    if ($scenario['name'] !== $last) {
+        // An id a scenario planted ahead of the clock would carry the ids of all later scenarios with it.
+        (new \ReflectionProperty(\Symfony\Component\Uid\Ulid::class, 'time'))->setValue(null, '');
+        $last = $scenario['name'];
+    }
     if (! isset($scenario['state'])) {
         $books->reset();
     }

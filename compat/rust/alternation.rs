@@ -38,7 +38,9 @@ pub fn with_replays(mut scenario: Value, results: &Value) -> Value {
     for op in &mut again {
         op["at"] = at.clone();
     }
-    again.extend(["php", "rust"].map(|by| json!({"op": "verify", "at": at, "by": by})));
+    // A scenario that only counts has more breaches than a check lists: which of them it lists is up to the database.
+    let summary = ops.iter().any(|op| op["summary"] == true);
+    again.extend(["php", "rust"].map(|by| json!({"op": "verify", "at": at, "by": by, "summary": summary})));
     scenario["ops"].as_array_mut().expect("operations").extend(again);
     scenario
 }
