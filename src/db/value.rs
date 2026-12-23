@@ -1,7 +1,7 @@
 //! Typed parameters and columns. Dates, times and ids need care on both databases: PostgreSQL compares by declared type
 //! (an id bound as `text` would not use the index of a `char(26)` column), SQLite stores dates and times as text.
 
-use jiff::civil::{Date, DateTime, date};
+use jiff::civil::{Date, DateTime};
 use jiff::{Timestamp, tz::TimeZone};
 use sqlx::Row as _;
 use sqlx::error::BoxDynError;
@@ -140,7 +140,7 @@ mod pg {
 
     use super::*;
 
-    const EPOCH: Date = date(2000, 1, 1);
+    const EPOCH: Date = jiff::civil::date(2000, 1, 1);
     /// Microseconds from the Unix epoch to PostgreSQL's.
     const EPOCH_MICROS: i64 = 946_684_800_000_000;
 
@@ -247,6 +247,7 @@ mod pg {
 }
 
 /// Cut, not rounded: a time in the future would look like a later write.
+#[cfg(feature = "postgres")]
 fn whole_seconds(time: Timestamp) -> Result<Timestamp> {
     Timestamp::from_second(time.as_second()).map_err(|e| Error::Database(sqlx::Error::Encode(e.into())))
 }
