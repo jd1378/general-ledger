@@ -1,6 +1,6 @@
 [package]
 name = "general-ledger"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.94"
 description = "Double-entry accounting core on PostgreSQL and SQLite: idempotent posting, period closes, several currencies, wallets that never go negative"

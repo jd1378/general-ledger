@@ -10,7 +10,7 @@ Besides the Rust API, these are part of what a version number promises:
 
 A minor release may add a check to `verify()`, refuse input that would have made wrong books, or need a newer Rust version. It is listed here.
 
-## [Unreleased]
+## [1.0.0] - 2026-12-23
 
 First version.
 

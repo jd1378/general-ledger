@@ -76,7 +76,7 @@ An event that can happen twice (a payment, a monthly fee) needs a document of it
 
 ```toml
 [dependencies]
-general-ledger = { version = "0.1", default-features = false, features = ["postgres"] }
+general-ledger = { version = "1", default-features = false, features = ["postgres"] }
 jiff = "1"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls"] }
 ```
