@@ -13,7 +13,7 @@ const POSTINGS: [&str; 7] =
     ["post", "reverse", "hold_place", "hold_settle", "hold_release", "revalue", "year_end_close"];
 
 /// The scenario, and after it every operation that wrote an entry once more, as "replays": the number it has. Each must
-/// answer as a retry on the side that did not write the entry. Then the books are checked.
+/// answer as a retry on the side that did not write the entry. Then each side checks the books ("by").
 pub fn with_replays(mut scenario: Value, results: &Value) -> Value {
     let mut again = Vec::new();
     let mut at = Value::Null;
@@ -38,7 +38,7 @@ pub fn with_replays(mut scenario: Value, results: &Value) -> Value {
     for op in &mut again {
         op["at"] = at.clone();
     }
-    again.push(json!({"op": "verify", "at": at}));
+    again.extend(["php", "rust"].map(|by| json!({"op": "verify", "at": at, "by": by})));
     scenario["ops"].as_array_mut().expect("operations").extend(again);
     scenario
 }
@@ -99,7 +99,10 @@ impl Alternation {
             let length = 1 + random.below(12);
             for _ in 0..length.min(ops.len() - sides.len()) {
                 // A replay goes to the side that did not write the entry.
-                let side = written_by(sides.len(), &sides).map_or(is_php, |by_php| !by_php);
+                let side = match ops[sides.len()]["by"].as_str() {
+                    Some(by) => by == "php",
+                    None => written_by(sides.len(), &sides).map_or(is_php, |by_php| !by_php),
+                };
                 sides.push(side);
             }
             is_php = !is_php;

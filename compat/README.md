@@ -1,6 +1,6 @@
 # Comparison with the PHP package
 
-This crate is a port of the PHP package `jd1378/laravel-accounting` and works on the same tables. The tools here run the same scenarios on both and show where they differ. They are not part of the published crate.
+This crate is a port of the PHP package `jd1378/laravel-accounting` and works on the same tables. The tools here run the same scenarios on both and show where they differ, and let both work on one database. They are not part of the published crate.
 
 A scenario is a list of public operations with the time each one happens. A runner executes it on an empty database and prints what every operation returned or refused, then every accounting table. Ids are random, so they are replaced by names; everything else is compared as it is stored, fingerprints byte for byte.
 
@@ -62,20 +62,55 @@ One line per scenario: `{"name", "results", "tables"}`. A refusal is `{"error": 
 
 An account is named `L1/1100`, a period `L1/2026-03`, a transfer `e1#2` (entry and seq). Two hashes are taken over ids, a reversal's fingerprint and a period's checksum: the runner computes them again and prints `verified` or `wrong`. Times that the PostgreSQL triggers stamp are printed as `database clock`. Breaches of one check are sorted by message.
 
+A refusal is compared by its class and by its data, not by its words. The comparison lists where the words part, once per kind, so that a person can see that the same rule spoke.
+
+Two results only one side gives: `{"untypable": reason}` where the crate has no way to write the call (it counts as a refusal, so PHP must have refused too), and `cut_short: true` where PDO stopped reading on SQLite without an error.
+
+A scenario may also begin or end in the middle of the books:
+
+- `"keep": true` returns `state` (what the names stand for, the settings and the clock) instead of `tables`, and with `"export": true` the stored `rows` too (PHP only).
+- `"state"` goes on from there. PHP then keeps the database as it is.
+- `"rows"` fills the empty tables first (Rust only).
+
 ## Tools
 
-The PHP side needs PHP 8.4 with `pdo_sqlite`, `pdo_pgsql` and `intl`, and a copy of the PHP package with its `vendor` folder (`--package`). Nothing is written there.
+The PHP side needs PHP 8.4 with `pdo_sqlite`, `pdo_pgsql` and `intl`, and a copy of the PHP package with its `vendor` folder (`--package`). Nothing is written there. A database is emptied before every scenario, so its name must contain `test`.
 
 ```sh
 cd compat/php
 php handwritten.php --package=$PHP_PACKAGE > scenarios.jsonl           # Handwritten.php; --big for the long ones
 php generate.php --package=$PHP_PACKAGE --seeds=1-200 >> scenarios.jsonl  # random ones, the same for the same seed
-php run.php --package=$PHP_PACKAGE < scenarios.jsonl > php.jsonl       # SQLite in memory
-php run.php --package=$PHP_PACKAGE --database=pgsql://user:password@host:port/some_test < scenarios.jsonl > php-pg.jsonl
-php compare.php scenarios.jsonl php.jsonl other.jsonl                  # the first difference of each scenario; --all for every one
+
+# The same on both sides, then every difference. Both take --database=postgres://user:password@host:port/some_test.
+php run.php --package=$PHP_PACKAGE < scenarios.jsonl > php.jsonl
+cargo run --example compat -- run < scenarios.jsonl > rust.jsonl
+cargo run --example compat -- compare scenarios.jsonl php.jsonl rust.jsonl   # --all: not only the first of each scenario
 ```
 
-A database is emptied before every scenario, so its name must contain `test`. `--continue` keeps what is there and `--state` prints the names a later run needs to go on.
+What `compare` lets pass is in `rust/comparison.rs`, one exception for each deliberate difference in PORTING.md that a scenario reaches. It prints how often each was used.
+
+PHP and Rust in turns on one database, each going on in the books the other wrote. `replays` adds every posting once more at the end: the side that did not write the entry must find it, not write it again and not call it a conflict. Then both sides run `verify` and both print the tables. The expected result is that of PHP alone:
+
+```sh
+cargo run --example compat -- replays scenarios.jsonl php.jsonl > turns.jsonl
+php run.php --package=$PHP_PACKAGE < turns.jsonl > php-alone.jsonl
+cargo run --example compat -- alternate --database=/tmp/turns_test.sqlite --first=php --php="php run.php --package=$PHP_PACKAGE" < turns.jsonl > in-turns.jsonl
+cargo run --example compat -- compare turns.jsonl php-alone.jsonl in-turns.jsonl
+```
+
+`--first` is the side that creates the tables.
+
+## Recorded results
+
+`tests/compat.rs` runs without PHP. It replays `tests/fixtures/compat.jsonl`: a choice of the scenarios with what PHP did, and books PHP wrote half of, which the crate goes on with. After a change of the scenarios or of the PHP package, record it again and look at the diff:
+
+```sh
+compat/record.sh $PHP_PACKAGE postgres://user:password@host:port/some_test
+```
+
+Never record to make a test pass: a difference is a mistake in the crate, or it belongs in PORTING.md.
+
+## Coverage
 
 Which lines of the PHP package the scenarios reach:
 
