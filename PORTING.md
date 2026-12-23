@@ -11,6 +11,10 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 - An account whose stored `parties` is not a rule the package knows is refused by `account()`, `accounts()` and everything that needs its rules. PHP reads such an account and only fails when it looks at the rule. Only a raw write can store one, and only on SQLite: PostgreSQL has a constraint for it. The trial balance and the income statement still show the account, and `verify()` reports it.
 - As of 9999-12-31 on SQLite, balances use the certificates of closed periods, as they do on PostgreSQL. PHP compares that date with "10000-01-01" as text there and reads every row instead. The answers are the same unless the books were changed by hand.
 - A date before the Persian calendar is refused with "The Persian calendar starts on 0622-03-21", the first day both packages take. The PHP package's text says 0622-03-22. This changes the text that `a_date_before_the_persian_calendar_is_named_as_the_reason` looks for.
+- A series has no NUL byte, also the one that numbers entries (`Config::numbering_series`), and neither has a new name of a currency. PHP does not check these two; PostgreSQL then cuts the text there. Test: `a_nul_byte_is_refused_where_the_php_package_takes_it`.
+- The names of timezones are those of the tz database the application runs with, spelled exactly, with an area ("Europe/Berlin") or "UTC". PHP takes the names its own copy lists and leaves out some old aliases, which this crate takes.
+- `meta` is an object. PHP also takes a list.
+- `update_account()` and `update_ledger()` apply a change to the row as it is after the wait for its lock. PHP writes the changed columns of a model that may have been read earlier.
 - Persian dates follow the calendar of ICU 76, like PHP built with it. ICU 77 and later place some leap years differently from about the year 1502 on.
 
 ## tests/Unit/AllocationTest.php
@@ -84,8 +88,8 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | a_period_closes_on_the_day_after_it_ends | `tests/boundaries.rs` |  |
 | periods_soft_close_in_order_and_record_their_reopening | `tests/boundaries.rs` |  |
 | a_missing_period_behind_a_hard_close_does_not_reopen | `tests/boundaries.rs` |  |
-| a_year_with_only_expenses_is_closed_before_its_last_period | open | needs the year-end close |
-| an_unchanged_rerun_after_ten_runs_returns_the_tenth | open | needs the year-end close |
+| a_year_with_only_expenses_is_closed_before_its_last_period | `tests/boundaries.rs` |  |
+| an_unchanged_rerun_after_ten_runs_returns_the_tenth | `tests/boundaries.rs` |  |
 | the_checker_finds_each_breach_at_its_edge | `tests/reports.rs` | SQLite only, as in PHP |
 
 ## tests/Feature/CurrencyTest.php
@@ -145,10 +149,10 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 
 | test | in | note |
 | --- | --- | --- |
-| a_nul_byte_is_refused_wherever_text_is_stored_or_looked_up | `tests/input.rs` | the hold status case is open: it needs holds |
+| a_nul_byte_is_refused_wherever_text_is_stored_or_looked_up | `tests/input.rs` |  |
 | an_amount_that_is_not_an_int_is_refused_not_cast | not ported | an amount is an `i64`: a float, a string, a bool or a missing one does not compile |
 | a_party_loaded_without_its_key_is_refused | `tests/input.rs` | a reference with an empty id stands for the record without its key |
-| malformed_keys_and_chart_rows_are_named_not_raw_errors | `tests/input.rs` | the year end case is open: it needs the year-end close. A chart row without a code, name or type and bool decimals do not compile |
+| malformed_keys_and_chart_rows_are_named_not_raw_errors | `tests/input.rs` | a chart row without a code, name or type and bool decimals do not compile |
 | every_index_name_fits_mysql | `tests/input.rs` | SQLite only, as in PHP; 63 bytes is also the limit of PostgreSQL |
 
 ## tests/Feature/InvariantsTest.php
@@ -398,7 +402,7 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | preview_refuses_what_post_refuses_in_the_draft | `tests/posting.rs` |  |
 | setup_arguments_are_refused_as_invalid_arguments | `tests/posting.rs` | an unknown type or party rule does not compile; a ledger always comes from the database, and one that is gone is refused in `a_ledger_purged_already_is_refused` |
 | a_deep_chart_is_not_reported_as_a_cycle | `tests/posting.rs` |  |
-| a_purge_erases_every_kind_of_row_and_a_recreated_ledger_starts_clean | `tests/posting.rs` | open: a hold and a revaluation among the erased entries |
+| a_purge_erases_every_kind_of_row_and_a_recreated_ledger_starts_clean | `tests/posting.rs` |  |
 | a_ledger_purged_already_is_refused | `tests/posting.rs` | a purge does not change the `Ledger` the caller holds, so there is one case, not two |
 | an_unknown_fixed_currency_in_a_chart_is_an_invalid_entry | `tests/posting.rs` |  |
 | meta_that_cannot_be_stored_as_json_is_refused_by_the_draft | not ported | a `serde_json::Value` holds neither invalid UTF-8 nor NAN |
@@ -442,18 +446,18 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 
 | test | in | note |
 | --- | --- | --- |
-| a_hold_ends_though_its_accounts_were_archived_or_its_value_passed_the_cap | open |  |
-| a_settlement_keeps_the_checks_on_what_the_caller_chose | open |  |
+| a_hold_ends_though_its_accounts_were_archived_or_its_value_passed_the_cap | `tests/robustness.rs` |  |
+| a_settlement_keeps_the_checks_on_what_the_caller_chose | `tests/robustness.rs` |  |
 | reopening_a_period_that_was_never_closed_writes_nothing | `tests/robustness.rs` |  |
-| every_run_of_a_year_closes_into_one_account_even_after_one_that_nets_to_zero | open |  |
-| retained_earnings_must_be_able_to_take_a_loss | open |  |
-| an_unchanged_rerun_returns_the_latest_run_whatever_the_writers_clock | open |  |
+| every_run_of_a_year_closes_into_one_account_even_after_one_that_nets_to_zero | `tests/robustness.rs` |  |
+| retained_earnings_must_be_able_to_take_a_loss | `tests/robustness.rs` |  |
+| an_unchanged_rerun_returns_the_latest_run_whatever_the_writers_clock | `tests/robustness.rs` | SQLite only, as in PHP |
 | balances_work_with_lazy_loading_prevented | not ported | Eloquent only: nothing is loaded lazily |
 | retries_and_reversals_do_not_read_a_lagging_replica | not ported | Laravel only: every statement runs on the one connection the caller gives |
 | a_currency_known_in_one_database_is_looked_up_again_in_another | `tests/robustness.rs` |  |
 | a_purge_that_rolls_back_leaves_the_model_saved | `tests/robustness.rs` |  |
-| every_operation_on_a_purged_ledger_names_the_reason | `tests/robustness.rs` | the year-end close and hold cases are open |
-| an_unknown_account_is_an_invalid_entry_wherever_it_is_named | `tests/robustness.rs` | the year-end close and hold cases are open |
+| every_operation_on_a_purged_ledger_names_the_reason | `tests/robustness.rs` |  |
+| an_unknown_account_is_an_invalid_entry_wherever_it_is_named | `tests/robustness.rs` |  |
 | verify_is_not_ok_when_it_checked_nothing | `tests/reports.rs` |  |
 | verify_reads_the_ledgers_current_settings | `tests/reports.rs` | `verify()` takes ids, so it cannot be handed a stale ledger |
 | a_verify_command_that_cannot_read_exits_unchecked | `tests/reports.rs` | on `examples/verify.rs`, the counterpart of the command |
@@ -462,12 +466,12 @@ Tests run on SQLite and on PostgreSQL unless a note says otherwise.
 | an_error_message_shows_the_start_of_a_large_draft | `tests/robustness.rs` |  |
 | a_date_before_the_persian_calendar_is_named_as_the_reason | `tests/robustness.rs` | the day in the text differs, see above |
 | a_chart_larger_than_the_parameter_limit_closes_reports_and_purges | `tests/robustness.rs` | PostgreSQL only, as in PHP; takes about 35 seconds |
-| the_year_end_account_cannot_become_never_negative | open |  |
+| the_year_end_account_cannot_become_never_negative | `tests/robustness.rs` |  |
 | recorded_times_serialize_as_the_same_instant_in_any_timezone | `tests/robustness.rs` | on PostgreSQL with the session in another timezone |
-| revaluing_a_ledger_without_foreign_balances_needs_no_exchange_account | open |  |
+| revaluing_a_ledger_without_foreign_balances_needs_no_exchange_account | `tests/robustness.rs` |  |
 | a_deleted_partys_balance_can_still_be_read | `tests/reports.rs` | a party is a type and an id, so the test uses one that no table knows |
-| periods_are_prepared_and_years_closed_within_bounds | `tests/robustness.rs` | the case of fiscal year 0000 is open: it needs the year-end close |
-| an_income_statement_is_not_emptied_by_a_close_that_commits_while_it_reads | open |  |
+| periods_are_prepared_and_years_closed_within_bounds | `tests/robustness.rs` |  |
+| an_income_statement_is_not_emptied_by_a_close_that_commits_while_it_reads | `tests/robustness.rs` | PostgreSQL only: a second connection closes the year right after the first read of the entries |
 | a_failing_check_keeps_what_it_found | `tests/reports.rs` |  |
 | tampering_shows_next_to_a_period_of_unknown_status | `tests/reports.rs` | SQLite only, as in PHP |
 | a_currency_deleted_after_it_was_read_is_unknown | `tests/robustness.rs` |  |
