@@ -144,7 +144,7 @@ pub(crate) async fn page(
         query.sql,
         order.replace(" seq", " s.seq")
     );
-    let rows = conn.fetch_all(sql, &query.args).await?;
+    let rows = conn.fetch_all_planned(sql, &query.args).await?;
     rows.iter()
         .map(|row| {
             Ok(Movement {

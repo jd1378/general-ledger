@@ -211,17 +211,28 @@ impl Conn<'_> {
     }
 
     pub(crate) async fn fetch_all(&mut self, sql: impl Into<Sql>, args: &[Val<'_>]) -> Result<Vec<Row>> {
-        let sql = sql_str(sql.into());
+        self.fetch(sql.into(), args, true).await
+    }
+
+    /// As [`fetch_all`](Self::fetch_all), with a plan made for these values. PostgreSQL gives a statement that is kept
+    /// prepared one plan for all values after a few executions, and that plan guesses how many rows a range holds: a page
+    /// of a long range then reads all of it.
+    pub(crate) async fn fetch_all_planned(&mut self, sql: impl Into<Sql>, args: &[Val<'_>]) -> Result<Vec<Row>> {
+        self.fetch(sql.into(), args, false).await
+    }
+
+    async fn fetch(&mut self, sql: Sql, args: &[Val<'_>], keep_prepared: bool) -> Result<Vec<Row>> {
+        let sql = sql_str(sql);
         Ok(match self {
             #[cfg(feature = "postgres")]
             Self::Postgres(c) => {
-                let rows = sqlx::query_with::<Postgres, _>(sql, value::postgres(args)?).fetch_all(&mut **c).await?;
-                rows.into_iter().map(Row::Postgres).collect()
+                let query = sqlx::query_with::<Postgres, _>(sql, value::postgres(args)?).persistent(keep_prepared);
+                query.fetch_all(&mut **c).await?.into_iter().map(Row::Postgres).collect()
             }
             #[cfg(feature = "sqlite")]
             Self::Sqlite(c) => {
-                let rows = sqlx::query_with::<Sqlite, _>(sql, value::sqlite(args)?).fetch_all(&mut **c).await?;
-                rows.into_iter().map(Row::Sqlite).collect()
+                let query = sqlx::query_with::<Sqlite, _>(sql, value::sqlite(args)?).persistent(keep_prepared);
+                query.fetch_all(&mut **c).await?.into_iter().map(Row::Sqlite).collect()
             }
         })
     }
