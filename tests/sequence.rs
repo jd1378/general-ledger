@@ -22,6 +22,12 @@ async fn number_of(ctx: &mut Ctx, id: &str, date: &str) -> Option<String> {
     ctx.post(&sale(id, 100, date)).await.unwrap().number
 }
 
+/// The number of the year-end close it posts.
+async fn number_of_close(ctx: &mut Ctx, year: &str) -> Option<String> {
+    let close = ctx.accounting.post_year_end_close(&mut ctx.db, &ctx.ledger, year, "3900", None).await;
+    close.unwrap().unwrap().number
+}
+
 db_tests! {
     async fn entries_are_not_numbered_by_default(mut ctx: Ctx) {
         assert!(!Config::default().numbering_enabled);
@@ -92,6 +98,44 @@ db_tests! {
         assert_refused!(next_number(&mut ctx, "A-1", "2").await, InvalidArgument, "has no '-'");
         assert_refused!(format_number("A-1", "2", 1), InvalidArgument, "has no '-'");
         assert_eq!(1, next_number(&mut ctx, "A", "1-2").await.unwrap());
+    }
+
+    async fn a_fiscal_year_keeps_the_series_it_started_with(mut ctx: Ctx) {
+        number_entries(&mut ctx);
+        ctx.start_books_on("2025-12-01").await;
+        number_of(&mut ctx, "S1", "2025-12-30").await;
+        ctx.accounting.config_mut().numbering_series = "GL".into();
+        assert_eq!(Some("GL-2026-000001"), number_of(&mut ctx, "S2", "2026-01-02").await.as_deref());
+        // 2025's late postings (a late entry, its year-end close) stay in its series.
+        assert_eq!(Some("JE-2025-000002"), number_of(&mut ctx, "S3", "2025-12-31").await.as_deref());
+        assert_eq!(Some("JE-2025-000003"), number_of_close(&mut ctx, "2025").await.as_deref());
+        assert_eq!(Some("GL-2026-000002"), number_of(&mut ctx, "S4", "2026-01-03").await.as_deref());
+        assert_eq!(Vec::<String>::new(), ctx.breaches().await);
+
+        // A series that numbered entries is the ledger's, whatever the setting says now.
+        for series in ["JE", "GL"] {
+            assert_refused!(next_number(&mut ctx, series, "2025").await, InvalidArgument, "numbers journal entries");
+        }
+    }
+
+    async fn a_fiscal_year_keeps_whether_it_is_numbered(mut ctx: Ctx) {
+        ctx.start_books_on("2024-12-01").await;
+        assert_eq!(None, number_of(&mut ctx, "S1", "2024-12-30").await);
+        ctx.accounting.config_mut().numbering_enabled = true;
+        assert_eq!(Some("JE-2025-000001"), number_of(&mut ctx, "S2", "2025-12-30").await.as_deref());
+        // Switched on from 2025: 2024's close stays unnumbered, so 2024 has no gap.
+        assert_eq!(None, number_of_close(&mut ctx, "2024").await);
+        ctx.accounting.config_mut().numbering_enabled = false;
+        assert_eq!(None, number_of(&mut ctx, "S3", "2026-01-02").await);
+        // Switched off from 2026: 2025's close is still numbered, and 2025 still checked.
+        assert_eq!(Some("JE-2025-000002"), number_of_close(&mut ctx, "2025").await.as_deref());
+        assert_eq!(Vec::<String>::new(), ctx.breaches().await);
+
+        ctx.db.exec("update accounting_sequences set next_value = next_value + 1 where series = '-JE'").await;
+        assert_eq!(
+            vec!["numbers_are_gapless: JE-2025-* has 2 entries numbered 1..2 for 3 issued numbers"],
+            ctx.breaches().await
+        );
     }
 
     async fn an_entry_series_too_long_for_the_number_is_refused(mut ctx: Ctx) {
