@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{Kind, TestDb, db_tests};
+use common::{Kind, TestDb, db_tests, postgres_tests};
 use general_ledger::{Conn, Error, install};
 
 /// Catalog dumps of what the migrations of jd1378/laravel-accounting create, and the queries that made them.
@@ -87,5 +87,95 @@ mod two_processes_may_install_at_once {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn postgres() {
         common::with_db(Kind::Postgres, body).await;
+    }
+}
+
+/// The names of a second schema and a role, made from the one of the test: roles belong to the whole server.
+async fn names(db: &mut TestDb) -> (String, String, String) {
+    let first = db.value("select current_schema()::text").await;
+    (first.clone(), format!("{first}_two"), format!("{first}_role"))
+}
+
+fn refusal(result: general_ledger::Result<bool>) -> String {
+    match result {
+        Err(Error::Configuration(message)) => message,
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+async fn tables_in(db: &mut TestDb, schema: &str) -> i64 {
+    db.int(format!("select count(*) from pg_tables where schemaname = '{}'", schema.replace('\'', "''"))).await
+}
+
+postgres_tests! {
+    /// A second set of tables in front of the first would look like empty books.
+    async fn install_finds_the_books_anywhere_on_the_search_path(mut db: TestDb) {
+        let (books, empty, role) = names(&mut db).await;
+        assert!(install(&mut db).await.unwrap());
+        db.exec(format!("create schema {empty}; create role {role}; grant usage, create on schema {empty} to {role}")).await;
+        db.exec(format!("set search_path = {empty}, {books}")).await;
+        assert!(!install(&mut db).await.unwrap());
+
+        // PostgreSQL passes over a schema that the role may not use.
+        db.exec(format!("set search_path = {books}, {empty}; set role {role}")).await;
+        let refused = refusal(install(&mut db).await);
+        assert!(refused.contains(&format!("in the schema {books}, which this role may not use")), "{refused}");
+        db.exec("reset role").await;
+        assert_eq!(0, tables_in(&mut db, &empty).await);
+
+        // Books of another tenant, which the search path does not name, are none of its business.
+        db.exec(format!("set search_path = {empty}")).await;
+        assert!(install(&mut db).await.unwrap());
+        assert!(!install(&mut db).await.unwrap());
+        db.exec(format!("set search_path = {books}; drop schema {empty} cascade; drop role {role}")).await;
+    }
+
+    async fn install_takes_a_schema_of_any_name(mut db: TestDb) {
+        let (first, ..) = names(&mut db).await;
+        for name in ["Books", "Quo te", "a.b", "it's", "say \"x\"", "tenant-1", "$user"] {
+            let name = format!("{first} {name}");
+            let quoted = format!("\"{}\"", name.replace('"', "\"\""));
+            db.exec(format!("create schema {quoted}; set search_path = {quoted}")).await;
+            assert!(install(&mut db).await.unwrap(), "{name}");
+            assert!(!install(&mut db).await.unwrap(), "{name}");
+            db.exec(format!("set search_path = {first}, {quoted}")).await;
+            assert!(!install(&mut db).await.unwrap(), "{name}");
+            assert_eq!(0, tables_in(&mut db, &first).await);
+            db.exec(format!("drop schema {quoted} cascade")).await;
+        }
+    }
+
+    async fn install_refuses_guards_that_are_switched_off(mut db: TestDb) {
+        assert!(install(&mut db).await.unwrap());
+        for (table, which, named) in [
+            ("accounting_entries", "accounting_entries_append_only", "trigger accounting_entries.accounting_entries_append_only"),
+            ("accounting_transfers", "user", "trigger accounting_transfers."),
+            ("accounting_periods", "all", "constraint accounting_periods.accounting_periods_ledger_id_foreign"),
+        ] {
+            db.exec(format!("alter table {table} disable trigger {which}")).await;
+            let refused = refusal(install(&mut db).await);
+            assert!(refused.contains(named), "{refused}");
+            db.exec(format!("alter table {table} enable trigger {which}")).await;
+            assert!(!install(&mut db).await.unwrap());
+        }
+    }
+
+    /// The one that waits must see what the other created, whatever isolation level is the default.
+    async fn processes_may_install_at_once_under_any_default_isolation(mut db: TestDb) {
+        for level in ["repeatable read", "serializable"] {
+            let mut others = Vec::new();
+            for _ in 0..6 {
+                let mut other = db.connect().await;
+                other.exec(format!("set default_transaction_isolation = '{level}'")).await;
+                others.push(tokio::spawn(async move { install(&mut other).await }));
+            }
+            let mut created = 0;
+            for other in others {
+                created += i32::from(other.await.unwrap().unwrap());
+            }
+            assert_eq!(1, created, "{level}");
+            let schema = names(&mut db).await.0;
+            db.exec(format!("drop schema {schema} cascade; create schema {schema}")).await;
+        }
     }
 }

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use super::Conn;
+use super::{Conn, Val};
 use crate::error::{Error, Result};
 
 /// The schema for PostgreSQL as one SQL script, for an application that keeps every schema change in its own
@@ -19,13 +19,20 @@ pub const SQLITE_SCHEMA: &str = include_str!("schema/sqlite.sql");
 ///
 /// Safe to run on every start, also from several processes at once. A schema made by the Laravel package
 /// jd1378/laravel-accounting is the same schema, so it is recognised and left alone. One that is there only in part
-/// (a migration that failed halfway, a dropped trigger) is refused: books without their guards look sound and are not.
+/// (a migration that failed halfway, a dropped trigger, one that is switched off) is refused: books without their guards
+/// look sound and are not. It goes by the names of the parts, not by what they do: a function or a constraint that was
+/// replaced by another one of the same name is not noticed.
 ///
-/// On PostgreSQL, run it as the role that owns the tables, not as the application's role: an owner can switch the
-/// triggers off.
+/// On PostgreSQL it looks for the tables in every schema of the `search_path`, and creates them in the first one. Run it as
+/// the role that owns the tables, not as the application's role: an owner can switch the triggers off.
 pub async fn install(conn: impl Into<Conn<'_>>) -> Result<bool> {
     let mut conn = conn.into();
+    let own_transaction = !conn.is_in_transaction();
     let mut tx = conn.begin().await?;
+    if own_transaction && tx.conn().is_postgres() {
+        // Whatever the default is: a snapshot from before the wait below would not show what the other process created.
+        tx.conn().execute("set transaction isolation level read committed", &[]).await?;
+    }
     let result = install_in(&mut tx.conn()).await;
     tx.end(result).await
 }
@@ -37,8 +44,10 @@ async fn install_in(conn: &mut Conn<'_>) -> Result<bool> {
         conn.execute("select pg_advisory_xact_lock(hashtext('accounting_schema'), hashtext(current_schema()))", &[])
             .await?;
     }
+    let schema = books_schema(conn).await?;
+    let schema = schema.as_deref().map(Val::Text);
     let found: BTreeSet<String> =
-        conn.fetch_all(query, &[]).await?.iter().map(|row| row.text("object")).collect::<Result<_>>()?;
+        conn.fetch_all(query, schema.as_slice()).await?.iter().map(|row| row.text("object")).collect::<Result<_>>()?;
     let missing: Vec<&str> = expected.lines().filter(|object| !found.contains(*object)).collect();
     if missing.is_empty() {
         return Ok(false);
@@ -49,11 +58,29 @@ async fn install_in(conn: &mut Conn<'_>) -> Result<bool> {
             names.push_str(&format!(" and {} more", missing.len() - 5));
         }
         return Err(Error::Configuration(format!(
-            "The accounting schema is there only in part (missing: {names}). Restore it, or drop what is left of it, before installing."
+            "The accounting schema is there only in part (missing or switched off: {names}). Restore it, or drop what is left of it, before installing."
         )));
     }
     conn.run_script(script).await?;
     Ok(true)
+}
+
+/// The schema of PostgreSQL to look in: the one with the books, or else the one they would be created in. A second set of
+/// tables in front of the first would look like empty books.
+async fn books_schema(conn: &mut Conn<'_>) -> Result<Option<String>> {
+    if !conn.is_postgres() {
+        return Ok(None);
+    }
+    let Some(books) = conn.fetch_optional(include_str!("schema/books_postgres.sql"), &[]).await? else {
+        return Ok(Some(conn.fetch_one("select current_schema()::text as name", &[]).await?.text("name")?));
+    };
+    let name = books.text("name")?;
+    if !books.bool("usable")? {
+        return Err(Error::Configuration(format!(
+            "The accounting tables are in the schema {name}, which this role may not use: grant it USAGE on that schema."
+        )));
+    }
+    Ok(Some(name))
 }
 
 /// The script, the query that lists what is there by name, and the names a complete schema has.
